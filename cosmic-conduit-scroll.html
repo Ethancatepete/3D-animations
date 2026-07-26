@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="color-scheme" content="dark"/>
+<title>Cosmic Conduit</title>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/gsap.min.js"></script>
+<script src="vendor/ScrollTrigger.min.js"></script>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: auto; }
+body { background: #030812; font-family: system-ui, sans-serif; }
+
+#canvas-wrap {
+  position: fixed; inset: 0; z-index: 1;
+  pointer-events: none;
+}
+#c { display: block; width: 100%; height: 100%; position: fixed; inset: 0; }
+
+#scroll-root {
+  position: relative; z-index: 10;
+  min-height: 400vh;
+  pointer-events: none;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  display: flex; flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 clamp(2rem, 6vw, 5rem) clamp(2.5rem, 5vh, 4.5rem);
+  opacity: 0;
+  z-index: 10;
+}
+/* Dark gradient scrim — keeps text legible against bright particles */
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(3, 8, 18, 0.78) 0%,
+    rgba(3, 8, 18, 0.38) 35%,
+    transparent 65%
+  );
+  z-index: -1;
+  pointer-events: none;
+}
+.stage-num {
+  font: 0.58rem/1 monospace;
+  letter-spacing: 0.32em; text-transform: uppercase;
+  color: rgba(140, 210, 255, 0.65);
+  margin-bottom: 0.9rem;
+}
+.stage-title {
+  font-size: clamp(1.5rem, 4vw, 3rem);
+  font-weight: 100; letter-spacing: -0.025em; line-height: 1.05;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 2px 24px rgba(0,0,0,0.8), 0 0 8px rgba(0,0,0,0.6);
+  max-width: 18ch;
+}
+.stage-sub {
+  font-size: 0.76rem; font-weight: 300;
+  letter-spacing: 0.14em; margin-top: 0.65rem;
+  color: rgba(160, 210, 255, 0.58);
+}
+
+#fps {
+  position: fixed; top: 1.2rem; right: 1.5rem; z-index: 20;
+  font: 0.58rem/1 monospace; letter-spacing: 0.1em;
+  color: rgba(100,255,180,0.25); pointer-events: none;
+}
+
+#stage-pip {
+  position: fixed; right: 1.5rem; top: 50%;
+  transform: translateY(-50%); z-index: 20;
+  display: flex; flex-direction: column; gap: 8px;
+  pointer-events: none;
+}
+.pip {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: rgba(100,200,255,0.18);
+  transition: background 0.3s;
+}
+.pip.active { background: rgba(120,220,255,0.7); }
+
+#no-webgl {
+  position: fixed; inset: 0; display: none; z-index: 99;
+  align-items: center; justify-content: center;
+  background: #030812; color: rgba(147,197,253,0.6);
+  font-size: 0.875rem; letter-spacing: 0.1em;
+}
+
+/* Stage 1 starts visible */
+#scroll-root .stage:first-child { opacity: 1; }
+</style>
+</head>
+<body>
+
+<canvas id="c" data-od-id="webgl-canvas"></canvas>
+<div id="canvas-wrap" aria-hidden="true"></div>
+<div id="fps" aria-hidden="true">-- fps</div>
+<div id="no-webgl" role="alert">WebGL2 is unavailable in this browser.</div>
+
+<div id="stage-pip" aria-hidden="true">
+  <div class="pip active" id="pip-0"></div>
+  <div class="pip" id="pip-1"></div>
+  <div class="pip" id="pip-2"></div>
+  <div class="pip" id="pip-3"></div>
+</div>
+
+<div id="scroll-root" data-od-id="scroll-root">
+  <section class="stage" data-od-id="stage-1">
+    <p class="stage-num">01 / 04</p>
+    <h2 class="stage-title" data-od-id="title-1">THE VOID AWAITS.</h2>
+    <p class="stage-sub">The black hole pulses at the centre of everything.</p>
+  </section>
+  <section class="stage" data-od-id="stage-2">
+    <p class="stage-num">02 / 04</p>
+    <h2 class="stage-title" data-od-id="title-2">MATTER IS TORN APART.</h2>
+    <p class="stage-sub">Particles blast outward from the accretion disc.</p>
+  </section>
+  <section class="stage" data-od-id="stage-3">
+    <p class="stage-num">03 / 04</p>
+    <h2 class="stage-title" data-od-id="title-3">IMPACTING THE GALAXY CORE.</h2>
+    <p class="stage-sub">A collision of light and matter.</p>
+  </section>
+  <section class="stage" data-od-id="stage-4">
+    <p class="stage-num">04 / 04</p>
+    <h2 class="stage-title" data-od-id="title-4">MERGED: THE COSMIC CONDUIT IS BORN.</h2>
+    <p class="stage-sub">Solidified into the eternal conduit.</p>
+  </section>
+</div>
+
+<script>
+(function () {
+'use strict';
+
+gsap.registerPlugin(ScrollTrigger);
+
+/* ── Canvas + WebGL guard ── */
+const canvas = document.getElementById('c');
+if (!canvas.getContext('webgl2') && !canvas.getContext('webgl')) {
+  document.getElementById('no-webgl').style.display = 'flex';
+  return;
+}
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+renderer.setClearColor(0x030812, 1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+camera.position.set(0, 0, 6);
+
+scene.fog = new THREE.FogExp2(0x030812, 0.048);
+
+/* ── Lighting ── */
+scene.add(new THREE.AmbientLight(0x0a1828, 1.2));
+
+const keyLight = new THREE.SpotLight(0x80c8ff, 45, 25, 0.35, 0.9, 1.4);
+keyLight.position.set(2, 5, 5);
+scene.add(keyLight);
+
+const rimLight = new THREE.PointLight(0x4040ff, 6, 14);
+rimLight.position.set(-3, -2, 2);
+scene.add(rimLight);
+
+const coreGlow = new THREE.PointLight(0xff6030, 0, 8);
+coreGlow.position.set(0, 0, 0);
+scene.add(coreGlow);
+
+/* ── Starfield ── */
+(function () {
+  const n = 2200, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    pos[i*3]   = (Math.random() - 0.5) * 50;
+    pos[i*3+1] = (Math.random() - 0.5) * 50;
+    pos[i*3+2] = (Math.random() - 0.5) * 35 - 8;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(geo,
+    new THREE.PointsMaterial({ color: 0xaaccff, size: 0.06, transparent: true, opacity: 0.5 })
+  ));
+})();
+
+/* ── Particle explosion system ──────────────────────────────
+   Each particle stores a rest position (tight sphere around
+   origin) and a velocity (random outward unit vector * speed).
+   The vertex shader interpolates: pos = rest + vel * uExplosion
+   uExplosion is driven 0→1 by scroll progress via GSAP.
+─────────────────────────────────────────────────────────── */
+const PARTICLE_COUNT = 2500;
+
+const restPositions  = new Float32Array(PARTICLE_COUNT * 3);
+const velocities     = new Float32Array(PARTICLE_COUNT * 3);
+const particleSizes  = new Float32Array(PARTICLE_COUNT);
+const particleColors = new Float32Array(PARTICLE_COUNT * 3);
+
+/* Palette: hot white core → electric blue → deep violet edge */
+const palette = [
+  new THREE.Color(0xffffff),
+  new THREE.Color(0x80d8ff),
+  new THREE.Color(0x4080ff),
+  new THREE.Color(0x8020ff),
+  new THREE.Color(0xff4060),
+];
+
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  /* Rest: tight gaussian cluster around origin */
+  const theta = Math.random() * Math.PI * 2;
+  const phi   = Math.acos(2 * Math.random() - 1);
+  const r     = Math.pow(Math.random(), 0.4) * 0.35;
+  restPositions[i*3]   = r * Math.sin(phi) * Math.cos(theta);
+  restPositions[i*3+1] = r * Math.sin(phi) * Math.sin(theta);
+  restPositions[i*3+2] = r * Math.cos(phi);
+
+  /* Velocity: bias outward + slight disc bias (flatten y) */
+  const vt = Math.random() * Math.PI * 2;
+  const vp = Math.acos(2 * Math.random() - 1);
+  const speed = 2.5 + Math.pow(Math.random(), 1.8) * 9.5;
+  velocities[i*3]   = speed * Math.sin(vp) * Math.cos(vt);
+  velocities[i*3+1] = speed * Math.sin(vp) * Math.sin(vt) * 0.18; /* strong disc flatten — accretion physics */
+  velocities[i*3+2] = speed * Math.cos(vp);
+
+  /* Size: mix of tiny + occasional large flare */
+  particleSizes[i] = Math.random() < 0.025
+    ? 9 + Math.random() * 8
+    : 1.2 + Math.random() * 4;
+
+  /* Color: interpolate along explosion speed */
+  const t = Math.min((speed - 2.5) / 9.5, 1);
+  const ci = t * (palette.length - 1);
+  const lo = Math.floor(ci), hi = Math.min(lo + 1, palette.length - 1);
+  const c = palette[lo].clone().lerp(palette[hi], ci - lo);
+  particleColors[i*3]   = c.r;
+  particleColors[i*3+1] = c.g;
+  particleColors[i*3+2] = c.b;
+}
+
+const particleGeo = new THREE.BufferGeometry();
+particleGeo.setAttribute('position',  new THREE.BufferAttribute(restPositions, 3));
+particleGeo.setAttribute('aVelocity', new THREE.BufferAttribute(velocities, 3));
+particleGeo.setAttribute('aSize',     new THREE.BufferAttribute(particleSizes, 1));
+particleGeo.setAttribute('aColor',    new THREE.BufferAttribute(particleColors, 3));
+
+const explosionUniforms = { uExplosion: { value: 0.0 }, uTime: { value: 0.0 } };
+
+const particleMat = new THREE.ShaderMaterial({
+  uniforms: explosionUniforms,
+  vertexShader: `
+    attribute vec3 aVelocity;
+    attribute float aSize;
+    attribute vec3 aColor;
+    uniform float uExplosion;
+    uniform float uTime;
+    varying vec3 vColor;
+    varying float vAlpha;
+    void main() {
+      vColor = aColor;
+      float speed = length(aVelocity);
+      /* Per-particle stagger: fast particles lead the burst */
+      float delay = (1.0 - speed / 12.0) * 0.22;
+      float t = clamp((uExplosion - delay) / (1.0 - delay + 0.001), 0.0, 1.0);
+      /* Decelerate as particles travel */
+      float et = 1.0 - pow(1.0 - t, 2.4);
+      vec3 pos = position + aVelocity * et;
+      /* Subtle orbital drift */
+      pos.x += sin(uTime * 1.3 + speed * 0.9) * 0.035 * et;
+      pos.y += cos(uTime * 1.1 + speed * 0.7) * 0.035 * et;
+      /* FIX: gate alpha so particles are invisible at rest (uExplosion=0)
+         smoothstep(0, 0.12, uExplosion) → 0 when no scroll, ramps up quickly */
+      float appear = smoothstep(0.0, 0.12, uExplosion);
+      vAlpha = appear * (1.0 - et * 0.82) * (0.35 + 0.65 * (1.0 - t));
+      vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+      gl_PointSize = aSize * (280.0 / -mvPos.z);
+      gl_Position = projectionMatrix * mvPos;
+    }
+  `,
+  fragmentShader: `
+    varying vec3 vColor;
+    varying float vAlpha;
+    void main() {
+      vec2 uv = gl_PointCoord - 0.5;
+      float d = length(uv);
+      if (d > 0.5) discard;
+      float core = 1.0 - smoothstep(0.0, 0.16, d);
+      float rim  = 1.0 - smoothstep(0.16, 0.5, d);
+      /* Hot white core blending into particle color */
+      vec3 col = mix(vColor, vec3(1.0, 0.95, 0.88), core * 0.28);
+      float alpha = (core * 0.95 + rim * 0.22) * vAlpha;
+      gl_FragColor = vec4(col, alpha);
+    }
+  `,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+});
+
+const particleSystem = new THREE.Points(particleGeo, particleMat);
+scene.add(particleSystem);
+
+/* ── GLB blackhole model ── */
+const parallaxGroup = new THREE.Group();
+scene.add(parallaxGroup);
+
+let blackholeMesh = null;
+const loader = new THREE.GLTFLoader();
+loader.load(
+  'blackhole.glb',
+  (gltf) => {
+    const model = gltf.scene;
+    /* Centre + fit model to ~1.8 unit radius */
+    const box = new THREE.Box3().setFromObject(model);
+    const centre = box.getCenter(new THREE.Vector3());
+    const size   = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z);
+    const scale  = 1.8 / maxDim;
+    model.position.sub(centre);
+    model.scale.setScalar(scale);
+
+    /* Boost emissive on all meshes so it glows */
+    model.traverse(child => {
+      if (child.isMesh) {
+        child.material = child.material.clone();
+        if (child.material.emissive) {
+          child.material.emissiveIntensity =
+            (child.material.emissiveIntensity || 0) + 1.2;
+        }
+        child.material.transparent = true;
+      }
+    });
+
+    parallaxGroup.add(model);
+    blackholeMesh = model;
+  },
+  undefined,
+  (err) => {
+    /* Fallback: procedural dark sphere if GLB fails */
+    console.warn('GLB load failed, using fallback:', err);
+    const fallback = new THREE.Mesh(
+      new THREE.SphereGeometry(0.9, 48, 48),
+      new THREE.MeshStandardMaterial({
+        color: 0x050510, emissive: 0x2010ff,
+        emissiveIntensity: 1.8, roughness: 0.1, metalness: 0.9,
+      })
+    );
+    parallaxGroup.add(fallback);
+    blackholeMesh = fallback;
+  }
+);
+
+/* ── Accretion disc — radial gradient shader ── */
+const discMat = new THREE.ShaderMaterial({
+  uniforms: { uOpacity: { value: 0.18 } },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform float uOpacity;
+    varying vec2 vUv;
+    void main() {
+      /* vUv.x = 0 at inner ring edge, 1 at outer — RingGeometry uv convention */
+      float r = vUv.x;
+      /* Hot white core → orange → deep crimson at edge */
+      vec3 inner = vec3(1.0, 0.95, 0.75);
+      vec3 mid   = vec3(1.0, 0.45, 0.08);
+      vec3 outer = vec3(0.55, 0.04, 0.18);
+      vec3 col = r < 0.5
+        ? mix(inner, mid,   r * 2.0)
+        : mix(mid,   outer, (r - 0.5) * 2.0);
+      float fade = smoothstep(0.0, 0.12, r) * (1.0 - smoothstep(0.85, 1.0, r));
+      gl_FragColor = vec4(col, fade * uOpacity * 1.4);
+    }
+  `,
+  transparent: true,
+  side: THREE.DoubleSide,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+const disc = new THREE.Mesh(new THREE.RingGeometry(1.05, 2.6, 160, 4), discMat);
+disc.rotation.x = Math.PI * 0.28;
+parallaxGroup.add(disc);
+
+/* ── Event horizon — absorbs all light at the very core ── */
+const horizonSphere = new THREE.Mesh(
+  new THREE.SphereGeometry(0.62, 48, 48),
+  new THREE.MeshBasicMaterial({ color: 0x000000 })
+);
+parallaxGroup.add(horizonSphere);
+
+/* ── Resize ── */
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ── Mouse parallax ── */
+const mouse  = { x: 0, y: 0 };
+const lMouse = { x: 0, y: 0 };
+window.addEventListener('mousemove', e => {
+  mouse.x =  (e.clientX / window.innerWidth  - 0.5) * 2;
+  mouse.y = -(e.clientY / window.innerHeight - 0.5) * 2;
+});
+
+/* ── FPS ── */
+const fpsEl = document.getElementById('fps');
+let frames = 0, lastFpsT = performance.now();
+
+/* ── Stage pips ── */
+const pips = [0,1,2,3].map(i => document.getElementById('pip-'+i));
+let activePip = 0;
+function setPip(i) {
+  if (i === activePip) return;
+  pips[activePip].classList.remove('active');
+  pips[i].classList.add('active');
+  activePip = i;
+}
+
+/* ══════════════════════════════════════════════
+   GSAP SCROLL TIMELINE — 10 units / 400vh
+   Stage 1  0.0–2.5  blackhole centred, pulsing
+   Stage 2  2.5–5.0  particles explode outward
+   Stage 3  5.0–7.5  disc warps, core flares
+   Stage 4  7.5–10.0 everything settles / conduit
+══════════════════════════════════════════════ */
+
+/* Proxy object GSAP tweens → written to uniform each frame */
+const explProxy  = { val: 0 };
+const scaleProxy = { val: 1 };
+const glowProxy  = { val: 0 };
+/* Camera orbit proxy — theta arcs from face-on (0) to steep birds-eye (~68°) */
+const camProxy   = { theta: 0, radius: 6 };
+
+/* Stage elements for crossfade */
+const stages = Array.from(document.querySelectorAll('.stage'));
+
+const tl = gsap.timeline({
+  scrollTrigger: {
+    trigger: '#scroll-root',
+    start: 'top top',
+    end: 'bottom bottom',
+    scrub: 1.4,
+    onUpdate: self => {
+      const p = self.progress;
+      if      (p < 0.25) setPip(0);
+      else if (p < 0.50) setPip(1);
+      else if (p < 0.75) setPip(2);
+      else               setPip(3);
+    },
+  },
+});
+
+/* Anchor to 10 units */
+tl.to({}, { duration: 0.001 }, 10);
+
+/* Continuous camera arc — face-on (theta=0) → steep birds-eye (theta=1.18 rad ≈ 68°)
+   Also pulls back slightly so the disc stays fully in frame at steep angle */
+tl.to(camProxy, { theta: 1.18, radius: 7.5, duration: 10, ease: 'power1.inOut' }, 0);
+
+/* Stage text crossfades — dissolve 0.5 units before each 3D transition */
+tl.to(stages[0], { opacity: 0, duration: 0.5, ease: 'power1.inOut' }, 2.0)
+  .to(stages[1], { opacity: 1, duration: 0.5, ease: 'power1.inOut' }, 2.0);
+tl.to(stages[1], { opacity: 0, duration: 0.5, ease: 'power1.inOut' }, 4.5)
+  .to(stages[2], { opacity: 1, duration: 0.5, ease: 'power1.inOut' }, 4.5);
+tl.to(stages[2], { opacity: 0, duration: 0.5, ease: 'power1.inOut' }, 7.0)
+  .to(stages[3], { opacity: 1, duration: 0.5, ease: 'power1.inOut' }, 7.0);
+
+/* Stage 2 (2.5–5.0): particle explosion + disc swell */
+tl.to(explProxy,  { val: 1,    duration: 2.5, ease: 'power2.inOut' }, 2.5)
+  .to(scaleProxy, { val: 1.35, duration: 2.5, ease: 'back.out(1.4)' }, 2.5)
+  .to(glowProxy,  { val: 38,   duration: 2.5, ease: 'power2.in' }, 2.5)
+  .to(discMat.uniforms.uOpacity, { value: 0.30, duration: 2.0, ease: 'power2.in' }, 2.5);
+
+/* Stage 3 (5.0–7.5): disc warps, particles drift back partially */
+tl.to(explProxy,  { val: 0.62, duration: 2.5, ease: 'power1.inOut' }, 5.0)
+  .to(scaleProxy, { val: 0.9,  duration: 2.5, ease: 'power2.inOut' }, 5.0)
+  .to(glowProxy,  { val: 22,   duration: 2.5, ease: 'power2.in' }, 5.0)
+  .to(discMat.uniforms.uOpacity, { value: 0.22, duration: 2.0, ease: 'power2.out' }, 5.0);
+
+/* Stage 4 (7.5–10.0): settle into conduit, particles dissipate */
+tl.to(explProxy,  { val: 0.12, duration: 2.5, ease: 'power3.inOut' }, 7.5)
+  .to(scaleProxy, { val: 0.72,  duration: 2.5, ease: 'power2.inOut' }, 7.5)
+  .to(glowProxy,  { val: 3,   duration: 2.5, ease: 'power2.out' }, 7.5)
+  .to(discMat.uniforms.uOpacity, { value: 0.05, duration: 2.0, ease: 'power2.out' }, 7.5)
+  .to(keyLight,   { intensity: 14, duration: 2.5, ease: 'power2.out' }, 7.5);
+
+/* ── Render loop ── */
+const clock = new THREE.Clock();
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = clock.getDelta();
+  const t  = clock.getElapsedTime();
+
+  /* Camera orbit — arc from face-on to birds-eye across full scroll */
+  camera.position.set(
+    0,
+    Math.sin(camProxy.theta) * camProxy.radius,
+    Math.cos(camProxy.theta) * camProxy.radius
+  );
+  camera.lookAt(0, 0, 0);
+
+  /* Write scroll-driven values to uniforms / scene objects */
+  explosionUniforms.uExplosion.value = explProxy.val;
+  explosionUniforms.uTime.value = t;
+  coreGlow.intensity = glowProxy.val;
+
+  /* Idle blackhole rotation + scale pulse */
+  if (blackholeMesh) {
+    blackholeMesh.rotation.y += dt * 0.12;
+  }
+  parallaxGroup.scale.setScalar(scaleProxy.val * (1 + Math.sin(t * 0.9) * 0.018));
+
+  /* Accretion disc slow spin */
+  disc.rotation.z += dt * 0.22;
+
+  /* Mouse parallax */
+  lMouse.x += (mouse.x - lMouse.x) * Math.min(dt * 2.8, 1);
+  lMouse.y += (mouse.y - lMouse.y) * Math.min(dt * 2.8, 1);
+  parallaxGroup.rotation.y = lMouse.x * 0.10;
+  parallaxGroup.rotation.x = lMouse.y * 0.065;
+
+  renderer.render(scene, camera);
+
+  frames++;
+  const now = performance.now();
+  if (now - lastFpsT >= 1000) {
+    fpsEl.textContent = frames + ' fps';
+    frames = 0; lastFpsT = now;
+  }
+}
+tick();
+
+})();
+</script>
+</body>
+</html>
