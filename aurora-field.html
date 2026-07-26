@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="color-scheme" content="dark"/>
+<title>Aurora Field</title>
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+
+#c {
+  position: fixed; inset: 0; display: block;
+}
+
+/* Typographic overlay */
+#overlay {
+  position: fixed; bottom: 0; left: 0; z-index: 10;
+  padding: 3.5rem 4.5rem;
+  pointer-events: none; user-select: none;
+}
+#kicker {
+  font: 0.625rem/1 monospace;
+  letter-spacing: 0.28em; text-transform: uppercase;
+  color: rgba(130,255,190,0.48); margin-bottom: 1rem;
+}
+#headline {
+  font-size: clamp(2.4rem, 5vw, 4.8rem);
+  font-weight: 100; letter-spacing: -0.02em; line-height: 1;
+  color: rgba(255,255,255,0.9);
+  text-shadow: 0 0 80px rgba(80,255,160,.18), 0 0 160px rgba(80,200,255,.08);
+}
+#sub {
+  font-size: 0.78rem; font-weight: 300; letter-spacing: 0.14em;
+  margin-top: 0.75rem; color: rgba(160,210,255,0.36);
+}
+#fps {
+  position: fixed; top: 1.25rem; right: 1.5rem; z-index: 10;
+  font: 0.6rem/1 monospace; letter-spacing: 0.1em;
+  color: rgba(100,255,180,0.28); pointer-events: none;
+}
+
+/* WebGL2 unavailable fallback */
+#no-webgl {
+  position: fixed; inset: 0; display: none;
+  align-items: center; justify-content: center;
+  background: #000810; color: rgba(147,197,253,0.6);
+  font-size: 0.875rem; letter-spacing: 0.1em;
+}
+</style>
+</head>
+<body>
+
+<canvas id="c" data-od-id="aurora-canvas"></canvas>
+
+<div id="overlay" data-od-id="text-overlay">
+  <p id="kicker" data-od-id="kicker">WebGL2 · GLSL · Bloom</p>
+  <h1 id="headline" data-od-id="headline">Aurora Field</h1>
+  <p id="sub" data-od-id="sub">flowing light across the northern sky</p>
+</div>
+
+<div id="fps">-- fps</div>
+<div id="no-webgl">WebGL2 is unavailable in this browser.</div>
+
+<script>
+(function () {
+'use strict';
+
+const canvas = document.getElementById('c');
+const fpsEl  = document.getElementById('fps');
+
+/* WebGL2 context — zero external dependencies */
+const gl = canvas.getContext('webgl2', {
+  alpha: false, antialias: false, powerPreference: 'high-performance',
+});
+if (!gl) {
+  document.getElementById('no-webgl').style.display = 'flex';
+  ['c', 'overlay', 'fps'].forEach(id => {
+    document.getElementById(id).style.display = 'none';
+  });
+  return;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   GLSL SOURCES
+   All shaders are GLSL ES 3.00 (WebGL2).
+   The vertex shader uses gl_VertexID so no vertex buffer is
+   needed at all — just gl.drawArrays(TRIANGLES, 0, 3).
+═══════════════════════════════════════════════════════════ */
+
+/*
+  Full-screen triangle: three synthetic vertices cover NDC [-1,1]×[-1,1].
+  gl_VertexID  pos         uv
+       0      (-1,-1)    (0,0)  ← bottom-left
+       1      ( 3,-1)    (2,0)  ← far right  (clipped)
+       2      (-1, 3)    (0,2)  ← far top    (clipped)
+  The visible screen always receives uv ∈ [0,1]×[0,1]. ✓
+*/
+const VERT = `#version 300 es
+out vec2 vUv;
+void main() {
+  float x = float(gl_VertexID & 1) * 4.0 - 1.0;
+  float y = float((gl_VertexID >> 1) & 1) * 4.0 - 1.0;
+  vUv = vec2(x * 0.5 + 0.5, y * 0.5 + 0.5);
+  gl_Position = vec4(x, y, 0.0, 1.0);
+}`;
+
+/* ───────────────────────────────────────────────────────────
+   Pass 1: Aurora field
+   Outputs raw LINEAR HDR values — aurora peaks intentionally
+   exceed 1.0 so UnrealBloom-style blur can spread them.
+   No tone-mapping here; the composite pass handles ACES+γ.
+─────────────────────────────────────────────────────────── */
+const AURORA_FRAG = `#version 300 es
+precision highp float;
+in  vec2 vUv;
+out vec4 oColor;
+uniform float uTime;
+
+/* ── Hash / noise utilities ── */
+float h12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+vec2 h22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+float vn(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h12(i), h12(i + vec2(1,0)), f.x),
+             mix(h12(i + vec2(0,1)), h12(i + vec2(1,1)), f.x), f.y);
+}
+const mat2 ROT = mat2(0.80, 0.60, -0.60, 0.80);
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { v += a * vn(p); p = ROT * p * 2.07; a *= 0.5; }
+  return v;
+}
+
+/* ── Stars ── */
+vec3 stars(vec2 uv, float t) {
+  vec3 c = vec3(0);
+  for (int s = 0; s < 3; s++) {
+    float sc = pow(2.0, float(s) + 4.5);
+    vec2 cell = floor(uv * sc), fc = fract(uv * sc);
+    float r = h12(cell);
+    if (r > 0.958) {
+      vec2 pos = h22(cell);
+      float sz  = (r - 0.958) / 0.042;
+      float twk = 0.65 + 0.35 * sin(t * (2.5 + r * 8.0) + r * 6.28318);
+      float star = smoothstep(0.055, 0.0, length(fc - pos)) * sz * twk;
+      c += mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.93, 0.76), h12(cell + 50.0))
+           * star * (0.5 - float(s) * 0.12);
+    }
+  }
+  return c;
+}
+
+/* ── Aurora curtain band ── */
+vec2 band(vec2 uv, float layer, float t) {
+  float sp = 0.09 + layer * 0.022, lo = layer * 2.39996;
+  float lwave = sin(uv.x * 3.14159 * 0.65 + t * 0.12 + layer * 1.4) * 0.07;
+  float w1 = fbm(vec2(uv.x * 0.85 + lo + t * sp, layer * 1.73)) - 0.5;
+  float w2 = fbm(vec2(uv.x * 0.42 + lo + 4.1 + t * sp * 0.6, layer * 2.57)) - 0.5;
+  float cy = 0.47 + layer * 0.09 + lwave + w1 * 0.10 + w2 * 0.05;
+  float hh = 0.055 + 0.030 * fbm(vec2(uv.x * 0.65 + lo + t * sp * 0.4, layer * 5.1));
+  float dy = uv.y - cy;
+  float bell = dy >= 0.0
+    ? exp(-dy * dy / (hh * hh * 1.9))
+    : exp(-dy * dy / (hh * hh * 0.60));
+  float rays  = fbm(vec2(uv.x * 5.5 + lo + t * sp * 2.2, uv.y * 2.2 + t * 0.05));
+  float auroraPatch = fbm(vec2(uv.x * 0.38 + lo + t * sp * 0.35, layer * 4.3 + t * 0.025));
+  float pulse = 0.72 + 0.28 * sin(t * 0.30 + layer * 2.09);
+  float shim  = 0.78 + 0.22 * sin(uv.x * 22.0 + t * 2.8) * sin(uv.y * 14.0 + t * 1.9 + layer);
+  return vec2(max(0.0, bell * (0.5 + 0.5 * rays) * smoothstep(0.25, 0.68, auroraPatch) * pulse * shim), rays);
+}
+
+/* ── Aurora colour per layer ── */
+vec3 hue(float layer, float rays, float t) {
+  float ph = sin(layer * 1.5708 + t * 0.05) * 0.5 + 0.5;
+  vec3 c;
+  if      (layer < 1.0) c = mix(vec3(0.18, 1.0,  0.42), vec3(0.0,  0.82, 1.0),  ph);
+  else if (layer < 2.0) c = mix(vec3(0.0,  0.78, 0.95), vec3(0.32, 0.06, 1.0),  ph);
+  else                  c = mix(vec3(0.55, 0.05, 0.90), vec3(0.88, 0.04, 0.60), ph);
+  return c * (1.0 + rays * 0.14);
+}
+
+void main() {
+  vec2 uv = vUv; float t = uTime;
+
+  /* Deep indigo sky */
+  vec3 col = mix(vec3(0.0012, 0.003, 0.014), vec3(0.004, 0.009, 0.033),
+                 smoothstep(0.25, 0.0, uv.y));
+
+  /* Nebula wash */
+  float neb = fbm(uv * 2.2 + vec2(0.7, 2.3) + t * 0.012) - 0.42;
+  col += max(0.0, neb) * vec3(0.003, 0.005, 0.016);
+
+  /* Stars (fade in above horizon) */
+  col += stars(uv, t) * smoothstep(0.06, 0.28, uv.y);
+
+  /* Three aurora curtain layers, 2.2× HDR boost */
+  vec3 aGlow = vec3(0.0); float totalI = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    vec2 cr = band(uv, fi, t);
+    float vm = smoothstep(0.04, 0.18, uv.y) * smoothstep(0.97, 0.80, uv.y);
+    float inten = cr.x * vm;
+    aGlow  += hue(fi, cr.y, t) * inten * (1.0 - fi * 0.15);
+    totalI += inten;
+  }
+  col += aGlow * 2.2;   /* values > 1.0 — bloom will spread these */
+
+  /* Horizon haze */
+  col += vec3(0.04, 0.22, 0.10) * smoothstep(0.18, 0.0, uv.y) * totalI * 0.22;
+
+  oColor = vec4(max(col, vec3(0.0)), 1.0);
+}`;
+
+/* ───────────────────────────────────────────────────────────
+   Pass 2: Luminance threshold
+   Extracts pixels brighter than uThreshold for the bloom chain.
+─────────────────────────────────────────────────────────── */
+const THRESH_FRAG = `#version 300 es
+precision highp float;
+in  vec2 vUv;
+out vec4 oColor;
+uniform sampler2D tScene;
+uniform float     uThreshold;
+void main() {
+  vec3 c   = texture(tScene, vUv).rgb;
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float w   = smoothstep(uThreshold, uThreshold * 2.0, lum);
+  oColor    = vec4(c * w, 1.0);
+}`;
+
+/* ───────────────────────────────────────────────────────────
+   Passes 3-6: Separable Gaussian blur
+   Used four times (H r1, V r1, H r2, V r2).
+   uDir = (1,0) for horizontal, (0,1) for vertical.
+   uScale widens the kernel to set the bloom radius.
+   Bilinear-optimised 5-fetch kernel ≈ 9-tap Gaussian.
+─────────────────────────────────────────────────────────── */
+const BLUR_FRAG = `#version 300 es
+precision highp float;
+in  vec2 vUv;
+out vec4 oColor;
+uniform sampler2D tInput;
+uniform vec2      uDir;
+uniform vec2      uTexelSize;
+uniform float     uScale;
+void main() {
+  vec2 s  = uDir * uTexelSize * uScale;
+  vec3 c  = texture(tInput, vUv          ).rgb * 0.375;
+  c      += texture(tInput, vUv + s*1.3333).rgb * 0.25;
+  c      += texture(tInput, vUv - s*1.3333).rgb * 0.25;
+  c      += texture(tInput, vUv + s*3.1111).rgb * 0.0625;
+  c      += texture(tInput, vUv - s*3.1111).rgb * 0.0625;
+  oColor  = vec4(c, 1.0);
+}`;
+
+/* ───────────────────────────────────────────────────────────
+   Pass 7: Composite
+   Adds blurred bloom onto the HDR scene, then ACES tone-maps
+   and applies gamma for correct sRGB output to the canvas.
+─────────────────────────────────────────────────────────── */
+const COMP_FRAG = `#version 300 es
+precision highp float;
+in  vec2 vUv;
+out vec4 oColor;
+uniform sampler2D tScene;
+uniform sampler2D tBloom;
+uniform float     uStrength;
+vec3 aces(vec3 x) {
+  return clamp((x * (2.51*x + 0.03)) / (x * (2.43*x + 0.59) + 0.14), 0.0, 1.0);
+}
+void main() {
+  vec3 col = texture(tScene, vUv).rgb
+           + texture(tBloom, vUv).rgb * uStrength;
+  col = aces(col);
+  oColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+}`;
+
+/* ═══════════════════════════════════════════════════════════
+   SHADER COMPILATION
+═══════════════════════════════════════════════════════════ */
+function compileShader(type, src) {
+  const sh = gl.createShader(type);
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    console.error('Shader compile error:', gl.getShaderInfoLog(sh));
+    gl.deleteShader(sh);
+    return null;
+  }
+  return sh;
+}
+
+function makeProgram(vertSrc, fragSrc) {
+  const vs   = compileShader(gl.VERTEX_SHADER,   vertSrc);
+  const fs   = compileShader(gl.FRAGMENT_SHADER, fragSrc);
+  const prog = gl.createProgram();
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    console.error('Program link error:', gl.getProgramInfoLog(prog));
+    return null;
+  }
+  return prog;
+}
+
+const pAurora = makeProgram(VERT, AURORA_FRAG);
+const pThresh = makeProgram(VERT, THRESH_FRAG);
+const pBlur   = makeProgram(VERT, BLUR_FRAG);
+const pComp   = makeProgram(VERT, COMP_FRAG);
+
+/* Uniform locations */
+const U = {
+  /* aurora */
+  time:      gl.getUniformLocation(pAurora, 'uTime'),
+  /* threshold */
+  thScene:   gl.getUniformLocation(pThresh, 'tScene'),
+  thVal:     gl.getUniformLocation(pThresh, 'uThreshold'),
+  /* blur */
+  blInput:   gl.getUniformLocation(pBlur,   'tInput'),
+  blDir:     gl.getUniformLocation(pBlur,   'uDir'),
+  blTexel:   gl.getUniformLocation(pBlur,   'uTexelSize'),
+  blScale:   gl.getUniformLocation(pBlur,   'uScale'),
+  /* composite */
+  coScene:   gl.getUniformLocation(pComp,   'tScene'),
+  coBloom:   gl.getUniformLocation(pComp,   'tBloom'),
+  coStrength:gl.getUniformLocation(pComp,   'uStrength'),
+};
+
+/* ═══════════════════════════════════════════════════════════
+   EMPTY VAO
+   WebGL2 requires a VAO to be bound even when no vertex
+   attributes are used (the gl_VertexID path). An empty VAO
+   satisfies this requirement without any buffer uploads.
+═══════════════════════════════════════════════════════════ */
+gl.bindVertexArray(gl.createVertexArray());
+
+/* ═══════════════════════════════════════════════════════════
+   FLOAT FRAMEBUFFER SUPPORT
+   RGBA16F render targets require EXT_color_buffer_float in
+   WebGL2 — without this the framebuffer status is INCOMPLETE
+   and all draws to it are silently discarded (black canvas).
+   The extension is universally supported (Chrome/FF/Safari).
+═══════════════════════════════════════════════════════════ */
+gl.getExtension('EXT_color_buffer_float');
+/* Also enable linear filtering on float textures (blur passes
+   sample between texels — without this they clamp to nearest) */
+gl.getExtension('OES_texture_float_linear');
+
+/* ═══════════════════════════════════════════════════════════
+   RENDER TARGETS (RGBA16F — HDR capable, natively in WebGL2)
+═══════════════════════════════════════════════════════════ */
+function makeRT(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (status !== gl.FRAMEBUFFER_COMPLETE) {
+    console.error('Framebuffer incomplete (status ' + status + ')');
+  }
+  return { tex, fb, w, h };
+}
+
+function freeRT(rt) {
+  if (!rt) return;
+  gl.deleteTexture(rt.tex);
+  gl.deleteFramebuffer(rt.fb);
+}
+
+let rtScene, rtBloomA, rtBloomB;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = window.innerWidth,  h = window.innerHeight;
+  const rw = Math.floor(w * dpr), rh = Math.floor(h * dpr);
+  const bw = Math.max(1, rw >> 1), bh = Math.max(1, rh >> 1);
+
+  canvas.width  = rw; canvas.height = rh;
+  canvas.style.width  = w + 'px';
+  canvas.style.height = h + 'px';
+
+  freeRT(rtScene); freeRT(rtBloomA); freeRT(rtBloomB);
+  rtScene  = makeRT(rw, rh);   /* full-res HDR aurora      */
+  rtBloomA = makeRT(bw, bh);   /* half-res bloom ping       */
+  rtBloomB = makeRT(bw, bh);   /* half-res bloom pong       */
+}
+
+window.addEventListener('resize', resize);
+resize();
+
+/* ═══════════════════════════════════════════════════════════
+   RENDER LOOP
+   7 draw calls per frame:
+     P1  aurora  → rtScene  (full-res, HDR)
+     P2  thresh  → rtBloomA (half-res, extract bright)
+     P3  H-blur  → rtBloomB (scale 8)
+     P4  V-blur  → rtBloomA (scale 8)
+     P5  H-blur  → rtBloomB (scale 16, wider)
+     P6  V-blur  → rtBloomA (scale 16)
+     P7  comp    → canvas   (ACES + γ, full-res)
+═══════════════════════════════════════════════════════════ */
+
+/* Bind texture helper */
+function tex(unit, texture) {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+}
+
+/* Blur pass helper — reduces repetition for the 4 blur passes */
+function blurPass(srcRT, dstRT, dx, dy, scale) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dstRT.fb);
+  gl.viewport(0, 0, dstRT.w, dstRT.h);
+  gl.useProgram(pBlur);
+  tex(0, srcRT.tex);
+  gl.uniform1i(U.blInput,  0);
+  gl.uniform2f(U.blDir,    dx, dy);
+  gl.uniform2f(U.blTexel,  1.0 / srcRT.w, 1.0 / srcRT.h);
+  gl.uniform1f(U.blScale,  scale);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+let frames = 0, lastTime = performance.now(), firstFrame = true;
+
+function draw(now) {
+  /* ── P1: Aurora → rtScene (linear HDR) ── */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, rtScene.fb);
+  gl.viewport(0, 0, rtScene.w, rtScene.h);
+  gl.useProgram(pAurora);
+  gl.uniform1f(U.time, now * 0.001);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  /* ── P2: Threshold → rtBloomA ── */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, rtBloomA.fb);
+  gl.viewport(0, 0, rtBloomA.w, rtBloomA.h);
+  gl.useProgram(pThresh);
+  tex(0, rtScene.tex);
+  gl.uniform1i(U.thScene, 0);
+  gl.uniform1f(U.thVal, 0.10);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  /* ── P3-P6: Two rounds of H+V Gaussian blur ── */
+  blurPass(rtBloomA, rtBloomB, 1, 0,  8.0);   /* P3 H round 1 */
+  blurPass(rtBloomB, rtBloomA, 0, 1,  8.0);   /* P4 V round 1 */
+  blurPass(rtBloomA, rtBloomB, 1, 0, 16.0);   /* P5 H round 2 (wider) */
+  blurPass(rtBloomB, rtBloomA, 0, 1, 16.0);   /* P6 V round 2 */
+
+  /* ── P7: Composite → canvas ── */
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.useProgram(pComp);
+  tex(0, rtScene.tex);
+  tex(1, rtBloomA.tex);
+  gl.uniform1i(U.coScene,    0);
+  gl.uniform1i(U.coBloom,    1);
+  gl.uniform1f(U.coStrength, 1.4);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  /* ── WebGL error check on first frame only ── */
+  if (firstFrame) {
+    firstFrame = false;
+    const err = gl.getError();
+    if (err !== gl.NO_ERROR) console.warn('WebGL error on first frame:', err);
+  }
+
+  /* ── FPS badge ── */
+  frames++;
+  const n = performance.now();
+  if (n - lastTime >= 1000) {
+    fpsEl.textContent = frames + ' fps';
+    frames = 0; lastTime = n;
+  }
+
+  requestAnimationFrame(draw);
+}
+
+requestAnimationFrame(draw);
+
+})();
+</script>
+</body>
+</html>
