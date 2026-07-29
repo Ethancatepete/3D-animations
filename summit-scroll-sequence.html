@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SUMMIT — Scroll to Ascend</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+/* ── Pacman design system tokens ──────────────────────────── */
+:root {
+  --bg:           #050505;
+  --surface:      #101014;
+  --fg:           #fff7d6;
+  --fg-2:         #f6e79c;
+  --muted:        #b9a85d;
+  --accent:       #ffcc00;
+  --accent-on:    #050505;
+  --border:       #2338ff;
+  --border-soft:  #17218a;
+  --success:      #00ff66;
+  --warn:         #ff9900;
+  --danger:       #ff3b3b;
+  --font-display: "Press Start 2P", "Arial Black", system-ui, sans-serif;
+  --font-body:    "Inter", system-ui, sans-serif;
+  --font-mono:    "Press Start 2P", ui-monospace, monospace;
+  --motion-fast:  90ms;
+  --motion-base:  160ms;
+  --ease-std:     cubic-bezier(0.2, 0, 0, 1);
+  --radius-sm:    10px;
+  --radius-md:    18px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { background: var(--bg); scroll-behavior: auto; }
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-display);
+  overflow-x: hidden;
+}
+
+/* ── Loading overlay ──────────────────────────────────────── */
+#loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  transition: opacity 0.7s var(--ease-std);
+}
+#loading-overlay.fade-out { opacity: 0; pointer-events: none; }
+#loading-overlay.gone    { display: none; }
+
+#load-title {
+  font-size: clamp(8px, 1.2vw, 12px);
+  color: var(--accent);
+  letter-spacing: 0.12em;
+  text-shadow: 0 0 20px rgba(255,204,0,0.5);
+}
+#load-bar-wrap {
+  width: clamp(180px, 30vw, 300px);
+  height: 3px;
+  background: rgba(255,255,255,0.07);
+  border-radius: 2px;
+  overflow: hidden;
+}
+#load-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  border-radius: 2px;
+  box-shadow: 0 0 10px var(--accent);
+  transition: width 0.1s linear;
+}
+#load-count {
+  font-size: 8px;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+}
+
+/* ── Scroll stage ─────────────────────────────────────────── */
+#scroll-stage {
+  position: relative;
+  height: 6000px; /* 300 frames × 20px — defines scroll budget */
+}
+
+/* ── Sticky scene ─────────────────────────────────────────── */
+#sticky-scene {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+  /* 3D perspective space */
+  perspective: 1100px;
+  perspective-origin: 50% 48%;
+}
+
+/* ── 3D canvas wrapper ────────────────────────────────────── */
+#wrap-3d {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+/* ── Canvas ───────────────────────────────────────────────── */
+#seq-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* canvas px set by JS; CSS scales it */
+}
+
+/* ── Depth fog / vignette ─────────────────────────────────── */
+#vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 80% 80% at 50% 50%,
+    transparent 40%,
+    rgba(5,5,5,0.60) 100%);
+  pointer-events: none;
+  z-index: 2;
+}
+/* Subtle top/bottom scrim for text legibility */
+#scrim-top {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 180px;
+  background: linear-gradient(to bottom, rgba(5,5,5,0.72), transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+#scrim-bottom {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  height: 220px;
+  background: linear-gradient(to top, rgba(5,5,5,0.80), transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* ── HUD: top bar ─────────────────────────────────────────── */
+#hud-top {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 28px 36px;
+}
+
+#brand {
+  font-size: clamp(8px, 0.9vw, 10px);
+  color: var(--accent);
+  letter-spacing: 0.06em;
+  line-height: 1.9;
+  text-shadow: 0 0 16px rgba(255,204,0,0.5);
+}
+#brand em {
+  display: block;
+  font-style: normal;
+  color: var(--muted);
+  font-size: 7px;
+  letter-spacing: 0.2em;
+  margin-top: 2px;
+}
+
+#elev-block {
+  text-align: right;
+  line-height: 1.5;
+}
+#elev-label {
+  font-size: 7px;
+  color: var(--muted);
+  letter-spacing: 0.18em;
+}
+#elev-val {
+  display: block;
+  font-size: clamp(16px, 2.4vw, 26px);
+  color: var(--accent);
+  text-shadow: 0 0 24px rgba(255,204,0,0.45);
+  margin-top: 4px;
+}
+
+/* ── HUD: vertical progress rail ──────────────────────────── */
+#progress-rail {
+  position: absolute;
+  left: 28px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+#progress-label {
+  font-size: 6px;
+  color: var(--muted);
+  letter-spacing: 0.14em;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  transform: rotate(180deg);
+}
+#progress-track {
+  width: 2px;
+  height: 180px;
+  background: rgba(255,255,255,0.08);
+  border-radius: 2px;
+  position: relative;
+  overflow: hidden;
+}
+#progress-fill {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 0%;
+  background: var(--accent);
+  border-radius: 2px;
+  box-shadow: 0 0 8px rgba(255,204,0,0.7);
+}
+
+/* ── Cinematic text overlay ───────────────────────────────── */
+#cin-wrap {
+  position: absolute;
+  bottom: 16%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  text-align: center;
+  pointer-events: none;
+  white-space: nowrap;
+  will-change: opacity;
+}
+#cin-eyebrow {
+  font-size: clamp(6px, 0.65vw, 7px);
+  color: var(--muted);
+  letter-spacing: 0.22em;
+  margin-bottom: 14px;
+}
+#cin-title {
+  font-size: clamp(12px, 2vw, 24px);
+  color: var(--fg);
+  line-height: 1.6;
+  text-shadow: 0 4px 40px rgba(0,0,0,0.9), 0 0 60px rgba(0,0,0,0.6);
+}
+#cin-title .hi {
+  color: var(--accent);
+  text-shadow: 0 0 30px rgba(255,204,0,0.45);
+}
+
+/* ── Frame counter ────────────────────────────────────────── */
+#frame-ctr {
+  position: absolute;
+  bottom: 28px;
+  right: 36px;
+  z-index: 10;
+  font-size: 7px;
+  color: rgba(255,204,0,0.35);
+  letter-spacing: 0.12em;
+}
+
+/* ── Scroll hint ──────────────────────────────────────────── */
+#scroll-hint {
+  position: absolute;
+  bottom: 36px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  text-align: center;
+  pointer-events: none;
+  will-change: opacity;
+}
+#scroll-hint span {
+  display: block;
+  font-size: 6px;
+  color: var(--muted);
+  letter-spacing: 0.18em;
+  margin-bottom: 10px;
+}
+.scroll-line {
+  width: 1px;
+  height: 48px;
+  background: linear-gradient(to bottom, var(--accent), transparent);
+  margin: 0 auto;
+  animation: line-drop 1.6s ease-in-out infinite;
+  box-shadow: 0 0 8px rgba(255,204,0,0.5);
+}
+@keyframes line-drop {
+  0%   { transform: scaleY(0); transform-origin: top; opacity: 0; }
+  40%  { transform: scaleY(1); transform-origin: top; opacity: 1; }
+  60%  { transform: scaleY(1); transform-origin: bottom; opacity: 1; }
+  100% { transform: scaleY(0); transform-origin: bottom; opacity: 0; }
+}
+
+/* ── Scanline retro texture ───────────────────────────────── */
+#scanlines {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0.025;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 3px,
+    rgba(255,255,255,0.08) 3px,
+    rgba(255,255,255,0.08) 4px
+  );
+}
+
+/* ── After-sequence landing ───────────────────────────────── */
+#landing {
+  background: var(--bg);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 80px 40px;
+  border-top: 1px solid var(--border-soft);
+  position: relative;
+}
+#landing::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 60% 50% at 50% 0%,
+    rgba(35,56,255,0.07), transparent 60%);
+  pointer-events: none;
+}
+#landing-eyebrow {
+  font-size: 7px;
+  color: var(--muted);
+  letter-spacing: 0.22em;
+  margin-bottom: 28px;
+}
+#landing-title {
+  font-size: clamp(14px, 2.2vw, 26px);
+  color: var(--accent);
+  line-height: 1.8;
+  text-shadow: 0 0 40px rgba(255,204,0,0.35);
+  margin-bottom: 32px;
+}
+#landing-body {
+  font-family: var(--font-body);
+  font-size: clamp(14px, 1.1vw, 16px);
+  color: var(--muted);
+  max-width: 480px;
+  line-height: 1.8;
+  font-weight: 300;
+}
+#summit-chip {
+  display: inline-block;
+  margin-top: 48px;
+  padding: 14px 32px;
+  border: 1px solid var(--accent);
+  font-size: 7px;
+  color: var(--accent);
+  letter-spacing: 0.16em;
+  box-shadow:
+    0 0 24px rgba(255,204,0,0.12),
+    inset 0 0 24px rgba(255,204,0,0.04);
+}
+#back-to-top {
+  display: inline-block;
+  margin-top: 20px;
+  font-size: 7px;
+  color: var(--muted);
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  background: none;
+  border: none;
+  font-family: var(--font-display);
+  padding: 10px 16px;
+  transition: color var(--motion-fast);
+}
+#back-to-top:hover { color: var(--fg); }
+
+/* ── Responsive ───────────────────────────────────────────── */
+@media (max-width: 600px) {
+  #hud-top { padding: 16px 18px; }
+  #progress-rail { left: 10px; }
+  #progress-track { height: 120px; }
+  #cin-wrap { bottom: 18%; }
+  #frame-ctr { right: 16px; bottom: 16px; }
+  #scroll-hint { bottom: 20px; }
+}
+</style>
+</head>
+<body data-od-id="root">
+
+<!-- Loading overlay -->
+<div id="loading-overlay">
+  <div id="load-title">LOADING ASCENT DATA</div>
+  <div id="load-bar-wrap"><div id="load-bar"></div></div>
+  <div id="load-count">0 / 300</div>
+</div>
+
+<!-- Scroll stage -->
+<div id="scroll-stage" data-od-id="scroll-stage">
+  <div id="sticky-scene" data-od-id="sticky-scene">
+
+    <!-- 3D canvas wrapper -->
+    <div id="wrap-3d">
+      <canvas id="seq-canvas"></canvas>
+    </div>
+
+    <!-- Retro scanlines -->
+    <div id="scanlines"></div>
+
+    <!-- Vignette + scrims -->
+    <div id="vignette"></div>
+    <div id="scrim-top"></div>
+    <div id="scrim-bottom"></div>
+
+    <!-- HUD top -->
+    <div id="hud-top" data-od-id="hud-top">
+      <div id="brand">
+        SUMMIT<br>EXPEDITION
+        <em>HIMALAYAN RIDGE 2024</em>
+      </div>
+      <div id="elev-block">
+        <div id="elev-label">ELEVATION</div>
+        <span id="elev-val">5,000 M</span>
+      </div>
+    </div>
+
+    <!-- Vertical progress rail -->
+    <div id="progress-rail" data-od-id="progress-rail">
+      <div id="progress-label">ASCENT</div>
+      <div id="progress-track">
+        <div id="progress-fill"></div>
+      </div>
+    </div>
+
+    <!-- Cinematic chapter text -->
+    <div id="cin-wrap" data-od-id="cin-wrap">
+      <div id="cin-eyebrow">HIMALAYA · 2024</div>
+      <div id="cin-title">THE ASCENT<br><span class="hi">BEGINS</span></div>
+    </div>
+
+    <!-- Frame counter -->
+    <div id="frame-ctr">
+      FRAME <span id="frame-num">001</span>&thinsp;/&thinsp;300
+    </div>
+
+    <!-- Scroll hint (fades on scroll) -->
+    <div id="scroll-hint" data-od-id="scroll-hint">
+      <span>SCROLL TO ASCEND</span>
+      <div class="scroll-line"></div>
+    </div>
+
+  </div><!-- /sticky-scene -->
+</div><!-- /scroll-stage -->
+
+<!-- Post-sequence landing -->
+<div id="landing" data-od-id="landing">
+  <div id="landing-eyebrow">SUMMIT ACHIEVED · 5,400 M</div>
+  <div id="landing-title">YOU REACHED<br>THE RIDGE</div>
+  <p id="landing-body">
+    A journey across 300 frames above the clouds —
+    where prayer flags catch the wind and every step
+    costs everything. The Himalayas, frame by frame.
+  </p>
+  <div id="summit-chip">5,400 M · SUMMIT ACHIEVED</div>
+  <br>
+  <button id="back-to-top">↑ RETURN TO BASE CAMP</button>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ── Config ──────────────────────────────────────────────── */
+  const TOTAL          = 300;
+  const SCROLL_HEIGHT  = 6000;  // px — must match CSS
+  const FAST_BATCH     = 40;    // frames loaded before reveal
+  const ELEV_START     = 5000;
+  const ELEV_END       = 5400;
+
+  /* ── Cinematic chapters ───────────────────────────────────── */
+  const CHAPTERS = [
+    { from: 0.00, to: 0.10, eye: 'HIMALAYA · 2024',      title: 'THE ASCENT<br><span class="hi">BEGINS</span>' },
+    { from: 0.10, to: 0.25, eye: 'BASE CAMP → RIDGE',    title: 'PRAYER FLAGS<br><span class="hi">IN THE WIND</span>' },
+    { from: 0.25, to: 0.42, eye: 'ELEVATION 5,200 M',    title: 'ABOVE THE<br><span class="hi">CLOUDS</span>' },
+    { from: 0.42, to: 0.60, eye: 'THE RIDGE',            title: 'WHERE SKY<br><span class="hi">MEETS STONE</span>' },
+    { from: 0.60, to: 0.78, eye: 'ELEVATION 5,350 M',    title: 'FINAL<br><span class="hi">APPROACH</span>' },
+    { from: 0.78, to: 1.00, eye: 'SUMMIT · 5,400 M',     title: 'THE<br><span class="hi">SUMMIT</span>' },
+  ];
+
+  /* ── DOM refs ─────────────────────────────────────────────── */
+  const canvas       = document.getElementById('seq-canvas');
+  const ctx          = canvas.getContext('2d');
+  const wrap3d       = document.getElementById('wrap-3d');
+  const loadOverlay  = document.getElementById('loading-overlay');
+  const loadBar      = document.getElementById('load-bar');
+  const loadCount    = document.getElementById('load-count');
+  const progressFill = document.getElementById('progress-fill');
+  const frameNumEl   = document.getElementById('frame-num');
+  const elevVal      = document.getElementById('elev-val');
+  const cinWrap      = document.getElementById('cin-wrap');
+  const cinEye       = document.getElementById('cin-eyebrow');
+  const cinTitle     = document.getElementById('cin-title');
+  const scrollHint   = document.getElementById('scroll-hint');
+  const backToTop    = document.getElementById('back-to-top');
+
+  /* ── State ────────────────────────────────────────────────── */
+  const imgs    = new Array(TOTAL).fill(null);
+  let loadedCnt = 0;
+  let curFrame  = 0;
+  let ready     = false;
+  let mouse     = { x: 0.5, y: 0.5 };
+  let smoothMX  = 0.5, smoothMY = 0.5;  // eased mouse
+  let lastChapterIdx = -1;
+  let logicalW = 0, logicalH = 0;       // CSS-pixel dimensions for draw math
+
+  /* ── Canvas sizing — DPR-aware ────────────────────────────── */
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    logicalW = window.innerWidth;
+    logicalH = window.innerHeight;
+    // Physical pixel buffer — prevents blur on Retina / HiDPI screens
+    canvas.width  = Math.round(logicalW * dpr);
+    canvas.height = Math.round(logicalH * dpr);
+    // Lock CSS display size so the buffer maps 1:1 to the screen
+    canvas.style.width  = logicalW + 'px';
+    canvas.style.height = logicalH + 'px';
+    // Scale context so drawing commands still use logical CSS pixels
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Always use high-quality resampling when downscaling source images
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    if (imgs[curFrame]) drawFrame(curFrame);
+  }
+  window.addEventListener('resize', resizeCanvas, { passive: true });
+  resizeCanvas();
+
+  /* ── Frame path helper ────────────────────────────────────── */
+  function path(i) {
+    const n = String(i + 1).padStart(3, '0');
+    return `everest_image/ezgif-frame-${n}.jpg`;
+  }
+
+  /* ── Draw frame (cover fit, logical coords) ──────────────── */
+  function drawFrame(i) {
+    const img = imgs[i] || nearestLoaded(i);
+    if (!img) return;
+    // Use logical dimensions — context is pre-scaled by DPR, so
+    // drawing at logical pixel coords fills the physical buffer correctly
+    const cw = logicalW, ch = logicalH;
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const scale = Math.max(cw / iw, ch / ih);
+    const dw = iw * scale, dh = ih * scale;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(img, (cw - dw) / 2, (ch - dh) / 2, dw, dh);
+  }
+
+  function nearestLoaded(i) {
+    for (let d = 1; d < TOTAL; d++) {
+      if (i - d >= 0 && imgs[i - d]) return imgs[i - d];
+      if (i + d < TOTAL && imgs[i + d]) return imgs[i + d];
+    }
+    return null;
+  }
+
+  /* ── Image loader ─────────────────────────────────────────── */
+  function loadOne(i) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload  = () => { imgs[i] = img; loadedCnt++; onProgress(); resolve(); };
+      img.onerror = () => {               loadedCnt++; onProgress(); resolve(); };
+      img.src = path(i);
+    });
+  }
+
+  function onProgress() {
+    const pct = loadedCnt / TOTAL;
+    loadBar.style.width = (pct * 100) + '%';
+    loadCount.textContent = `${loadedCnt} / ${TOTAL}`;
+  }
+
+  async function preloadAll() {
+    // Fast batch — show scene before all frames are ready
+    const fastPromises = [];
+    for (let i = 0; i < Math.min(FAST_BATCH, TOTAL); i++) {
+      fastPromises.push(loadOne(i));
+    }
+    await Promise.all(fastPromises);
+
+    // Reveal
+    ready = true;
+    drawFrame(0);
+    loadOverlay.classList.add('fade-out');
+    setTimeout(() => loadOverlay.classList.add('gone'), 750);
+
+    // Background load remainder
+    const bg = [];
+    for (let i = FAST_BATCH; i < TOTAL; i++) {
+      bg.push(loadOne(i));
+    }
+    await Promise.all(bg);
+  }
+
+  /* ── Mouse tracking (eased) ───────────────────────────────── */
+  window.addEventListener('mousemove', e => {
+    mouse.x = e.clientX / window.innerWidth;
+    mouse.y = e.clientY / window.innerHeight;
+  }, { passive: true });
+
+  /* ── Main animation loop ──────────────────────────────────── */
+  function tick() {
+    requestAnimationFrame(tick);
+    if (!ready) return;
+
+    const scrollY  = window.scrollY;
+    const progress = Math.max(0, Math.min(1, scrollY / SCROLL_HEIGHT));
+    const frameIdx = Math.min(Math.round(progress * (TOTAL - 1)), TOTAL - 1);
+
+    // Draw frame
+    if (frameIdx !== curFrame) {
+      curFrame = frameIdx;
+      drawFrame(curFrame);
+    }
+
+    // ── 3D transform ─────────────────────────────────────────
+    // Ease mouse for smooth parallax
+    smoothMX += (mouse.x - smoothMX) * 0.06;
+    smoothMY += (mouse.y - smoothMY) * 0.06;
+
+    const mouseRotX = (smoothMY - 0.5) * -5;   // ±2.5 deg
+    const mouseRotY = (smoothMX - 0.5) *  5;   // ±2.5 deg
+
+    // Scroll-driven: subtle perspective push as frames advance
+    // translateZ 0→40px (slight zoom-in feel), mild rotateX tilt
+    const scrollZ    = progress * 40;
+    const scrollRotX = progress * 2.5;          // 0 → 2.5 deg forward tilt
+
+    wrap3d.style.transform =
+      `translateZ(${scrollZ}px) ` +
+      `rotateX(${(scrollRotX + mouseRotX).toFixed(3)}deg) ` +
+      `rotateY(${mouseRotY.toFixed(3)}deg)`;
+
+    // ── Progress rail ─────────────────────────────────────────
+    progressFill.style.height = (progress * 100) + '%';
+
+    // ── Frame counter ─────────────────────────────────────────
+    frameNumEl.textContent = String(curFrame + 1).padStart(3, '0');
+
+    // ── Elevation ─────────────────────────────────────────────
+    const elev = Math.round(ELEV_START + (ELEV_END - ELEV_START) * progress);
+    elevVal.textContent = elev.toLocaleString() + ' M';
+
+    // ── Scroll hint ───────────────────────────────────────────
+    scrollHint.style.opacity = progress < 0.04 ? 1 : 0;
+
+    // ── Cinematic chapter ─────────────────────────────────────
+    const ci = CHAPTERS.findIndex(c => progress >= c.from && progress < c.to);
+    const ch = CHAPTERS[ci >= 0 ? ci : CHAPTERS.length - 1];
+    const chIdx = ci >= 0 ? ci : CHAPTERS.length - 1;
+
+    if (chIdx !== lastChapterIdx) {
+      cinEye.textContent  = ch.eye;
+      cinTitle.innerHTML  = ch.title;
+      lastChapterIdx = chIdx;
+    }
+
+    // Fade text in/out at chapter boundaries
+    const chProg = (progress - ch.from) / (ch.to - ch.from);
+    let cinOpacity = 1;
+    if (chProg < 0.12) cinOpacity = chProg / 0.12;
+    else if (chProg > 0.82) cinOpacity = (1 - chProg) / 0.18;
+    cinWrap.style.opacity = cinOpacity.toFixed(3);
+  }
+
+  /* ── Back to top ─────────────────────────────────────────── */
+  backToTop.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  /* ── Boot ─────────────────────────────────────────────────── */
+  preloadAll();
+  tick();
+
+})();
+</script>
+</body>
+</html>

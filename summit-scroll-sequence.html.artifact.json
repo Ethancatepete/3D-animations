@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "summit-scroll-sequence.html",
+  "entry": "summit-scroll-sequence.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-07-29T16:06:19.799Z",
+  "updatedAt": "2026-07-29T16:06:19.799Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}
