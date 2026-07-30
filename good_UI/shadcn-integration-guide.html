@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>shadcn Integration Guide — MarketingDashboard</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f0f0f;
+    --surface: #181818;
+    --surface-raised: #222;
+    --fg: #f0f0f0;
+    --muted: #888;
+    --border: rgba(255,255,255,0.08);
+    --accent: #84cc16;
+    --code-bg: #141414;
+    --font-sans: 'Inter', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  }
+
+  html { scroll-behavior: smooth; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    min-height: 100vh;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    padding: 2rem 1.25rem;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .sidebar-title {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 0.75rem;
+    margin-top: 1.25rem;
+  }
+  .sidebar-title:first-child { margin-top: 0; }
+  .sidebar a {
+    display: block;
+    padding: 0.3rem 0.5rem;
+    border-radius: 0.375rem;
+    font-size: 0.875rem;
+    color: var(--muted);
+    text-decoration: none;
+    transition: color 0.15s, background 0.15s;
+  }
+  .sidebar a:hover { color: var(--fg); background: rgba(255,255,255,0.04); }
+
+  /* Main content */
+  .main {
+    padding: 3rem 3rem 6rem;
+    max-width: 820px;
+  }
+
+  h1 {
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    margin-bottom: 0.75rem;
+  }
+  .subtitle {
+    color: var(--muted);
+    font-size: 1rem;
+    margin-bottom: 3rem;
+  }
+
+  h2 {
+    font-size: 1.375rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    margin-top: 3rem;
+    margin-bottom: 1rem;
+    padding-top: 2rem;
+    border-top: 1px solid var(--border);
+  }
+  h2:first-of-type { border-top: none; padding-top: 0; }
+
+  h3 {
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    margin-top: 1.5rem;
+    margin-bottom: 0.5rem;
+    color: var(--fg);
+  }
+
+  p { margin-bottom: 1rem; color: rgba(240,240,240,0.85); }
+
+  /* Code blocks */
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 1.25rem 1.5rem;
+    overflow-x: auto;
+    margin: 1rem 0 1.5rem;
+    position: relative;
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.65;
+    color: #d4d4d4;
+  }
+  :not(pre) > code {
+    background: rgba(255,255,255,0.07);
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    padding: 0.1em 0.4em;
+    font-size: 0.8125rem;
+  }
+
+  /* Syntax highlight colors */
+  .kw { color: #c084fc; }
+  .str { color: #86efac; }
+  .cm { color: #555; font-style: italic; }
+  .fn { color: #7dd3fc; }
+  .at { color: #fbbf24; }
+  .num { color: #fb923c; }
+
+  /* Steps */
+  .step {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+  .step-num {
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 9999px;
+    background: var(--accent);
+    color: #0f0f0f;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 0.125rem;
+  }
+  .step-body { flex: 1; }
+  .step-body p { margin-bottom: 0.5rem; }
+
+  /* Callout */
+  .callout {
+    background: rgba(132,204,22,0.07);
+    border: 1px solid rgba(132,204,22,0.25);
+    border-radius: 0.5rem;
+    padding: 1rem 1.25rem;
+    margin: 1rem 0 1.5rem;
+    font-size: 0.875rem;
+    color: rgba(240,240,240,0.85);
+  }
+  .callout strong { color: #84cc16; }
+
+  .callout-warn {
+    background: rgba(251,191,36,0.07);
+    border-color: rgba(251,191,36,0.25);
+  }
+  .callout-warn strong { color: #fbbf24; }
+
+  /* File tree */
+  .filetree {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    padding: 1.25rem 1.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.8;
+    color: #d4d4d4;
+    margin: 1rem 0 1.5rem;
+  }
+  .filetree .dir { color: #7dd3fc; }
+  .filetree .new { color: #86efac; }
+  .filetree .dep { color: var(--muted); }
+
+  /* Table */
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0 1.5rem; font-size: 0.875rem; }
+  th { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 500; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; }
+  td { padding: 0.5rem 0.75rem; border-bottom: 1px solid rgba(255,255,255,0.04); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+
+  @media (max-width: 768px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .main { padding: 2rem 1.25rem 4rem; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<!-- Sidebar -->
+<nav class="sidebar" aria-label="Guide sections">
+  <div class="sidebar-title">Setup</div>
+  <a href="#prereqs">Prerequisites</a>
+  <a href="#create-project">Create project</a>
+  <a href="#file-structure">File structure</a>
+
+  <div class="sidebar-title">Dependencies</div>
+  <a href="#install-deps">NPM packages</a>
+  <a href="#shadcn-deps">shadcn components</a>
+
+  <div class="sidebar-title">Integration</div>
+  <a href="#copy-files">Copy component files</a>
+  <a href="#usage">Usage</a>
+  <a href="#props">Props reference</a>
+  <a href="#customise">Customise</a>
+</nav>
+
+<!-- Main -->
+<main class="main">
+  <h1 data-od-id="guide-title">shadcn Integration Guide</h1>
+  <p class="subtitle">Add the <code>MarketingDashboard</code> component to a Next.js + shadcn + Tailwind + TypeScript project in under 5 minutes.</p>
+
+  <!-- ── SETUP ── -->
+  <h2 id="prereqs">Prerequisites</h2>
+  <p>You need <strong>Node.js ≥ 18</strong> and a package manager (<code>npm</code>, <code>pnpm</code>, or <code>yarn</code>). If you already have a shadcn project, skip to <a href="#install-deps">Install dependencies</a>.</p>
+
+  <h2 id="create-project">Create the project</h2>
+
+  <div class="step">
+    <div class="step-num">1</div>
+    <div class="step-body">
+      <h3>Bootstrap with shadcn</h3>
+      <p>shadcn's CLI creates a Next.js App Router project with Tailwind CSS and TypeScript pre-configured.</p>
+      <pre><code><span class="cm"># Using npm</span>
+npx shadcn@latest init
+
+<span class="cm"># Using pnpm</span>
+pnpm dlx shadcn@latest init</code></pre>
+      <p>Answer the prompts (choose <strong>New project</strong>, then select <strong>TypeScript → yes</strong>, <strong>Tailwind → yes</strong>, style: <strong>Default</strong>).</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="step-num">2</div>
+    <div class="step-body">
+      <h3>Why <code>/components/ui</code> matters</h3>
+      <p>shadcn writes all generated primitives to <code>components/ui/</code> by default and auto-updates imports when you run <code>shadcn add &lt;component&gt;</code>. If your project uses a different folder, you must update <code>components.json → aliases.ui</code> and all cross-component imports.</p>
+      <div class="callout">
+        <strong>Convention lock-in:</strong> keeping <code>components/ui</code> as the atomic UI layer makes it trivial to upgrade individual primitives (Button, Card, Avatar) without touching product-level components that import them.
+      </div>
+      <p>If you moved primitives elsewhere, create the folder and update <code>components.json</code>:</p>
+      <pre><code><span class="cm"># components.json (excerpt)</span>
+{
+  <span class="str">"aliases"</span>: {
+    <span class="at">"components"</span>: <span class="str">"@/components"</span>,
+    <span class="at">"ui"</span>:         <span class="str">"@/components/ui"</span>,
+    <span class="at">"utils"</span>:      <span class="str">"@/lib/utils"</span>
+  }
+}</code></pre>
+    </div>
+  </div>
+
+  <h2 id="file-structure">Expected file structure</h2>
+  <div class="filetree">
+    <span class="dir">your-project/</span><br>
+    ├── <span class="dir">app/</span><br>
+    │   └── page.tsx<br>
+    ├── <span class="dir">components/</span><br>
+    │   └── <span class="dir">ui/</span><br>
+    │       ├── <span class="new">dashboard-1.tsx</span>      <span class="dep">← new (the component)</span><br>
+    │       ├── button.tsx<br>
+    │       ├── card.tsx<br>
+    │       └── avatar.tsx<br>
+    ├── <span class="dir">lib/</span><br>
+    │   └── utils.ts              <span class="dep">← cn() lives here</span><br>
+    ├── components.json<br>
+    ├── tailwind.config.ts<br>
+    └── tsconfig.json
+  </div>
+
+  <!-- ── DEPENDENCIES ── -->
+  <h2 id="install-deps">Install NPM dependencies</h2>
+  <p>The component requires four packages on top of React and Tailwind:</p>
+
+  <table>
+    <thead>
+      <tr><th>Package</th><th>Used for</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>framer-motion</code></td><td>Animated numbers, stagger entrance, hover spring</td></tr>
+      <tr><td><code>lucide-react</code></td><td>Filter, Clock, Users, Zap, ArrowRight icons</td></tr>
+      <tr><td><code>@radix-ui/react-slot</code></td><td>Button <code>asChild</code> prop (via shadcn Button)</td></tr>
+      <tr><td><code>class-variance-authority</code></td><td>Button variant system (via shadcn Button)</td></tr>
+      <tr><td><code>@radix-ui/react-avatar</code></td><td>Avatar primitive with fallback</td></tr>
+    </tbody>
+  </table>
+
+  <pre><code><span class="cm"># npm</span>
+npm install framer-motion lucide-react \
+  @radix-ui/react-slot class-variance-authority \
+  @radix-ui/react-avatar
+
+<span class="cm"># pnpm</span>
+pnpm add framer-motion lucide-react \
+  @radix-ui/react-slot class-variance-authority \
+  @radix-ui/react-avatar
+
+<span class="cm"># yarn</span>
+yarn add framer-motion lucide-react \
+  @radix-ui/react-slot class-variance-authority \
+  @radix-ui/react-avatar</code></pre>
+
+  <div class="callout callout-warn">
+    <strong>Tailwind v4 note:</strong> if you're on Tailwind 4 the config file is <code>tailwind.config.ts</code> only for plugins — content scanning and theme tokens are configured via <code>@import "tailwindcss"</code> in your CSS. The rest of this guide targets Tailwind 3.x, which is what <code>shadcn@latest</code> scaffolds by default in 2025.
+  </div>
+
+  <h2 id="shadcn-deps">Add shadcn primitives</h2>
+  <p>If your project doesn't already have Button, Card, and Avatar, add them via the CLI so they land in <code>components/ui/</code> with the correct tokens wired:</p>
+  <pre><code>npx shadcn@latest add button card avatar</code></pre>
+  <p>This also ensures <code>lib/utils.ts</code> with the <code>cn()</code> helper exists.</p>
+
+  <!-- ── INTEGRATION ── -->
+  <h2 id="copy-files">Copy the component files</h2>
+
+  <h3>1 — <code>components/ui/dashboard-1.tsx</code></h3>
+  <p>Create the file with the full component source. The imports it expects:</p>
+  <pre><code><span class="kw">import</span> * <span class="kw">as</span> React <span class="kw">from</span> <span class="str">"react"</span>;
+<span class="kw">import</span> { motion, useMotionValue, useTransform, animate } <span class="kw">from</span> <span class="str">"framer-motion"</span>;
+<span class="kw">import</span> { Filter, Users, Clock, Zap, ArrowRight } <span class="kw">from</span> <span class="str">"lucide-react"</span>;
+<span class="kw">import</span> { cn } <span class="kw">from</span> <span class="str">"@/lib/utils"</span>;
+<span class="kw">import</span> { Button } <span class="kw">from</span> <span class="str">"@/components/ui/button"</span>;
+<span class="kw">import</span> { Card, CardContent } <span class="kw">from</span> <span class="str">"@/components/ui/card"</span>;
+<span class="kw">import</span> { Avatar, AvatarFallback, AvatarImage } <span class="kw">from</span> <span class="str">"@/components/ui/avatar"</span>;</code></pre>
+
+  <div class="callout">
+    <strong>Tailwind class note:</strong> The component's <code>ActivityStat.color</code> field expects a Tailwind utility class like <code>"bg-green-400"</code>. These are applied to DOM elements dynamically, so you must safelist them in <code>tailwind.config.ts</code> if Tailwind's content scanner can't statically find them.
+  </div>
+
+  <h3>Safelist dynamic color classes</h3>
+  <pre><code><span class="cm">// tailwind.config.ts</span>
+<span class="kw">import</span> type { Config } <span class="kw">from</span> <span class="str">'tailwindcss'</span>
+
+<span class="kw">const</span> config: Config = {
+  content: [<span class="str">'./app/**/*.{ts,tsx}'</span>, <span class="str">'./components/**/*.{ts,tsx}'</span>],
+  safelist: [
+    <span class="str">'bg-green-400'</span>, <span class="str">'bg-lime-300'</span>,
+    <span class="str">'bg-yellow-300'</span>, <span class="str">'bg-slate-800'</span>,
+    <span class="str">'dark:bg-slate-700'</span>,
+  ],
+  <span class="cm">// ... rest of config</span>
+}
+<span class="kw">export default</span> config</code></pre>
+
+  <h3>2 — Dependency components (if not using shadcn CLI)</h3>
+  <p>If you prefer manual copy-paste, create these three files:</p>
+  <pre><code><span class="cm"># Paths</span>
+components/ui/button.tsx   <span class="cm">← shadcn Button source</span>
+components/ui/card.tsx     <span class="cm">← shadcn Card source</span>
+components/ui/avatar.tsx   <span class="cm">← OriginUI Avatar source</span></code></pre>
+  <p>All three files were provided in the original brief. Drop them in as-is — they have no further dependencies beyond the npm packages already installed.</p>
+
+  <!-- ── USAGE ── -->
+  <h2 id="usage">Usage</h2>
+
+  <h3>Demo page (<code>app/page.tsx</code>)</h3>
+  <pre><code><span class="kw">import</span> { MarketingDashboard } <span class="kw">from</span> <span class="str">"@/components/ui/dashboard-1"</span>
+
+<span class="kw">export default function</span> <span class="fn">Page</span>() {
+  <span class="kw">const</span> teamActivities = {
+    totalHours: <span class="num">16.5</span>,
+    stats: [
+      { label: <span class="str">"Productive"</span>, value: <span class="num">45</span>, color: <span class="str">"bg-green-400"</span> },
+      { label: <span class="str">"Middle"</span>,     value: <span class="num">25</span>, color: <span class="str">"bg-lime-300"</span>  },
+      { label: <span class="str">"Break"</span>,      value: <span class="num">15</span>, color: <span class="str">"bg-yellow-300"</span>},
+      { label: <span class="str">"Idle"</span>,       value: <span class="num">15</span>, color: <span class="str">"bg-slate-800"</span> },
+    ],
+  }
+
+  <span class="kw">const</span> team = {
+    memberCount: <span class="num">235</span>,
+    members: [
+      { id: <span class="str">"1"</span>, name: <span class="str">"Olivia Martin"</span>,
+        avatarUrl: <span class="str">"https://i.pravatar.cc/150?u=a042581f4e29026024d"</span> },
+      { id: <span class="str">"2"</span>, name: <span class="str">"Jackson Lee"</span>,
+        avatarUrl: <span class="str">"https://i.pravatar.cc/150?u=a042581f4e29026704d"</span> },
+    ],
+  }
+
+  <span class="kw">return</span> (
+    &lt;<span class="fn">main</span> className=<span class="str">"flex min-h-screen items-center justify-center p-4"</span>&gt;
+      &lt;<span class="fn">MarketingDashboard</span>
+        teamActivities={teamActivities}
+        team={team}
+        cta={{
+          text: <span class="str">"Manage your activities and team members"</span>,
+          buttonText: <span class="str">"See All"</span>,
+          onButtonClick: () =&gt; console.log(<span class="str">"clicked"</span>),
+        }}
+        onFilterClick={() =&gt; console.log(<span class="str">"filter"</span>)}
+      /&gt;
+    &lt;/<span class="fn">main</span>&gt;
+  )
+}</code></pre>
+
+  <h2 id="props">Props reference</h2>
+  <table>
+    <thead>
+      <tr><th>Prop</th><th>Type</th><th>Default</th><th>Description</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>title</code></td><td><code>string</code></td><td><code>"Marketing Activities"</code></td><td>Card header title</td></tr>
+      <tr><td><code>teamActivities.totalHours</code></td><td><code>number</code></td><td>—</td><td>Animated counter value</td></tr>
+      <tr><td><code>teamActivities.stats</code></td><td><code>ActivityStat[]</code></td><td>—</td><td>Progress bar segments with label, value (%), and Tailwind color class</td></tr>
+      <tr><td><code>team.memberCount</code></td><td><code>number</code></td><td>—</td><td>Animated counter in the Team card</td></tr>
+      <tr><td><code>team.members</code></td><td><code>TeamMember[]</code></td><td>—</td><td>Avatar stack (first 4 shown)</td></tr>
+      <tr><td><code>cta.text</code></td><td><code>string</code></td><td>—</td><td>Description beside the CTA button</td></tr>
+      <tr><td><code>cta.buttonText</code></td><td><code>string</code></td><td>—</td><td>CTA button label</td></tr>
+      <tr><td><code>cta.onButtonClick</code></td><td><code>() =&gt; void</code></td><td>—</td><td>CTA button handler</td></tr>
+      <tr><td><code>onFilterClick</code></td><td><code>() =&gt; void</code></td><td>—</td><td>Filter icon button handler</td></tr>
+      <tr><td><code>className</code></td><td><code>string</code></td><td>—</td><td>Extra Tailwind classes on the root</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="customise">Customise</h2>
+
+  <h3>Swap avatar images</h3>
+  <p>The demo uses <code>i.pravatar.cc</code> for placeholder avatars. In production, replace <code>avatarUrl</code> with your own image URLs or a storage bucket path. The <code>AvatarFallback</code> renders the first letter of the name when the image fails to load.</p>
+
+  <h3>Dark mode</h3>
+  <p>The component ships with <code>dark:</code> variants on the Team card. Enable Tailwind's class-based dark mode:</p>
+  <pre><code><span class="cm">// tailwind.config.ts</span>
+darkMode: <span class="str">'class'</span>,</code></pre>
+  <p>Then toggle <code>class="dark"</code> on <code>&lt;html&gt;</code> with a theme hook (e.g. <code>next-themes</code>).</p>
+
+  <h3>Animation control</h3>
+  <p>All animations are Framer Motion variants. To disable them for reduced-motion preferences, wrap the component in a check:</p>
+  <pre><code><span class="kw">import</span> { useReducedMotion } <span class="kw">from</span> <span class="str">"framer-motion"</span>
+
+<span class="kw">const</span> prefersReduced = <span class="fn">useReducedMotion</span>()
+<span class="cm">// pass prefersReduced as a prop or use MotionConfig</span></code></pre>
+
+  <div class="callout">
+    <strong>Done.</strong> Run <code>npm run dev</code> (or <code>pnpm dev</code>) and open <code>http://localhost:3000</code> to see the dashboard with animated counters and hover spring effects.
+  </div>
+</main>
+
+</div>
+</body>
+</html>
