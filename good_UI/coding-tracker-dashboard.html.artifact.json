@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "kind": "html",
+  "title": "coding-tracker-dashboard.html",
+  "entry": "coding-tracker-dashboard.html",
+  "renderer": "html",
+  "status": "complete",
+  "exports": [
+    "html",
+    "pdf",
+    "zip"
+  ],
+  "createdAt": "2026-07-30T08:57:57.548Z",
+  "updatedAt": "2026-07-30T08:57:57.548Z",
+  "metadata": {
+    "inferred": true,
+    "reconciled": true
+  }
+}
