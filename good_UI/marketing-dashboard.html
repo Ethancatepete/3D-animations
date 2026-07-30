@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marketing Dashboard</title>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
+<script src="https://unpkg.com/framer-motion@11.11.13/dist/framer-motion.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f0f0f;
+    --surface: #1a1a1a;
+    --surface-raised: #222222;
+    --fg: #f0f0f0;
+    --muted: #888888;
+    --border: rgba(255,255,255,0.08);
+    --accent: #84cc16;
+    --accent-fg: #0f0f0f;
+    --card: #1a1a1a;
+    --card-fg: #f0f0f0;
+    --radius: 0.75rem;
+    --font-sans: 'Inter', system-ui, sans-serif;
+
+    /* semantic */
+    --success: #22c55e;
+    --warn: #eab308;
+    --danger: #ef4444;
+
+    /* lime palette (Team card) */
+    --lime-50: #f7fee7;
+    --lime-100: #ecfccb;
+    --lime-200: #d9f99d;
+    --lime-300: #bef264;
+    --lime-800: #3f6212;
+    --lime-900: #365314;
+    --lime-950: #1a2e05;
+  }
+
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 2rem 1rem;
+  }
+
+  #root { width: 100%; display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, forwardRef } = React;
+const { motion, useMotionValue, useTransform, animate } = window.Motion;
+
+/* ── cn utility ── */
+function cn(...classes) {
+  return classes.filter(Boolean).join(' ');
+}
+
+/* ── Design tokens as inline styles (mirrors Tailwind CSS vars) ── */
+const tokens = {
+  card: { background: 'var(--card)', color: 'var(--card-fg)', borderRadius: '0.75rem', border: '1px solid var(--border)' },
+  muted: 'var(--muted)',
+  mutedBg: 'rgba(255,255,255,0.04)',
+  bg: 'var(--bg)',
+  fg: 'var(--fg)',
+  surface: 'var(--surface)',
+  accent: 'var(--accent)',
+};
+
+/* ── Button ── */
+const Button = forwardRef(({ variant = 'default', size = 'default', children, style, className, ...props }, ref) => {
+  const base = {
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+    gap: '0.375rem', whiteSpace: 'nowrap', borderRadius: '0.375rem',
+    fontSize: '0.875rem', fontWeight: 500, letterSpacing: '0.02em',
+    cursor: 'pointer', border: 'none', outline: 'none',
+    transition: 'opacity 0.15s, background 0.15s',
+    fontFamily: 'inherit',
+  };
+  const variants = {
+    default: { background: 'var(--fg)', color: 'var(--bg)' },
+    ghost: { background: 'transparent', color: 'var(--fg)' },
+    outline: { background: 'transparent', color: 'var(--fg)', border: '1px solid var(--border)' },
+  };
+  const sizes = {
+    default: { height: '2.5rem', padding: '0 1rem' },
+    icon: { height: '2.5rem', width: '2.5rem', padding: 0 },
+    sm: { height: '2.25rem', padding: '0 0.75rem', fontSize: '0.8125rem' },
+  };
+  return (
+    <button ref={ref} style={{ ...base, ...variants[variant], ...sizes[size], ...style }} {...props}>
+      {children}
+    </button>
+  );
+});
+
+/* ── Card ── */
+const Card = forwardRef(({ children, style, ...props }, ref) => (
+  <div ref={ref} style={{ ...tokens.card, overflow: 'hidden', ...style }} {...props}>
+    {children}
+  </div>
+));
+
+const CardContent = forwardRef(({ children, style, ...props }, ref) => (
+  <div ref={ref} style={{ padding: '0.5rem', ...style }} {...props}>
+    {children}
+  </div>
+));
+
+/* ── Avatar ── */
+const Avatar = forwardRef(({ src, alt, fallback, style, ...props }, ref) => {
+  const [errored, setErrored] = useState(false);
+  return (
+    <div ref={ref} style={{
+      width: '2.5rem', height: '2.5rem', borderRadius: '9999px',
+      overflow: 'hidden', flexShrink: 0, display: 'flex', alignItems: 'center',
+      justifyContent: 'center', background: 'var(--surface-raised)',
+      fontSize: '0.75rem', fontWeight: 600, color: 'var(--muted)',
+      ...style
+    }} {...props}>
+      {src && !errored
+        ? <img src={src} alt={alt} onError={() => setErrored(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        : <span>{fallback}</span>
+      }
+    </div>
+  );
+});
+
+/* ── Icons (inline SVG) ── */
+const Icon = ({ d, size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} />
+  </svg>
+);
+
+const Icons = {
+  Filter: () => <Icon d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z" />,
+  Users: () => <><Icon d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" stroke="currentColor" strokeWidth={1.7} fill="none" /><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinecap="round" /></>,
+  Clock: () => <><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth={1.7} fill="none" /><polyline points="12 6 12 12 16 14" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinecap="round" /></>,
+  Zap: () => <Icon d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />,
+  ArrowRight: () => <><line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" /><polyline points="12 5 19 12 12 19" stroke="currentColor" strokeWidth={1.7} fill="none" strokeLinecap="round" strokeLinejoin="round" /></>,
+};
+
+/* ── AnimatedNumber ── */
+const AnimatedNumber = ({ value }) => {
+  const count = useMotionValue(0);
+  const rounded = useTransform(count, (latest) => {
+    const v = Math.round(latest * 10) / 10;
+    return Number.isInteger(v) ? v.toString() : v.toFixed(1);
+  });
+
+  useEffect(() => {
+    const controls = animate(count, value, { duration: 1.5, ease: 'easeOut' });
+    return controls.stop;
+  }, [value]);
+
+  return <motion.span>{rounded}</motion.span>;
+};
+
+/* ── MarketingDashboard ── */
+const MarketingDashboard = forwardRef(({
+  title = 'Marketing Activities',
+  teamActivities,
+  team,
+  cta,
+  onFilterClick,
+  style,
+}, ref) => {
+  const containerVariants = {
+    hidden: { opacity: 0, y: 20 },
+    visible: { opacity: 1, y: 0, transition: { staggerChildren: 0.1 } },
+  };
+  const itemVariants = {
+    hidden: { opacity: 0, y: 15 },
+    visible: { opacity: 1, y: 0, transition: { duration: 0.5 } },
+  };
+  const spring = { type: 'spring', stiffness: 300, damping: 15 };
+
+  return (
+    <motion.div
+      ref={ref}
+      variants={containerVariants}
+      initial="hidden"
+      animate="visible"
+      style={{
+        width: '100%', maxWidth: '42rem', padding: '1.5rem',
+        background: 'var(--card)', color: 'var(--card-fg)',
+        borderRadius: '1rem', border: '1px solid var(--border)',
+        ...style,
+      }}
+      data-od-id="marketing-dashboard"
+    >
+      {/* Header */}
+      <motion.div variants={itemVariants} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+        <h2 style={{ fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em' }}>{title}</h2>
+        <Button variant="ghost" size="icon" onClick={onFilterClick} aria-label="Filter activities" style={{ color: 'var(--muted)' }}>
+          <Icons.Filter />
+        </Button>
+      </motion.div>
+
+      {/* Stats Grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+
+        {/* Team Activities Card */}
+        <motion.div variants={itemVariants} whileHover={{ scale: 1.03, y: -5 }} transition={spring}>
+          <Card style={{ height: '100%', padding: '1rem' }}>
+            <CardContent>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+                <p style={{ fontWeight: 500, color: 'var(--muted)', fontSize: '0.875rem' }}>Team Activities</p>
+                <span style={{ color: 'var(--muted)' }}><Icons.Clock /></span>
+              </div>
+              <div style={{ marginBottom: '1rem' }}>
+                <span style={{ fontSize: '2.5rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
+                  <AnimatedNumber value={teamActivities.totalHours} />
+                </span>
+                <span style={{ marginLeft: '0.25rem', color: 'var(--muted)', fontSize: '0.875rem' }}>hours</span>
+              </div>
+              {/* Progress Bar */}
+              <div style={{ width: '100%', height: '6px', borderRadius: '9999px', overflow: 'hidden', background: 'rgba(255,255,255,0.06)', display: 'flex', marginBottom: '0.5rem' }}>
+                {teamActivities.stats.map((stat, i) => (
+                  <motion.div
+                    key={i}
+                    style={{ height: '100%', background: stat.hex }}
+                    initial={{ width: 0 }}
+                    animate={{ width: `${stat.value}%` }}
+                    transition={{ duration: 1, delay: 0.5 + i * 0.1 }}
+                  />
+                ))}
+              </div>
+              {/* Legend */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.25rem' }}>
+                {teamActivities.stats.map((stat) => (
+                  <div key={stat.label} style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.75rem', color: 'var(--muted)' }}>
+                    <span style={{ width: '0.5rem', height: '0.5rem', borderRadius: '9999px', background: stat.hex, display: 'inline-block' }} />
+                    {stat.label}
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+
+        {/* Team Members Card */}
+        <motion.div variants={itemVariants} whileHover={{ scale: 1.03, y: -5 }} transition={spring}>
+          <Card style={{
+            height: '100%', padding: '1rem',
+            background: 'rgba(132,204,22,0.08)',
+            border: '1px solid rgba(132,204,22,0.2)',
+          }}>
+            <CardContent>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+                <p style={{ fontWeight: 500, color: '#84cc16', fontSize: '0.875rem' }}>Team</p>
+                <span style={{ color: '#84cc16' }}><Icons.Users /></span>
+              </div>
+              <div style={{ marginBottom: '1.5rem' }}>
+                <span style={{ fontSize: '2.5rem', fontWeight: 700, letterSpacing: '-0.02em', color: '#d9f99d' }}>
+                  <AnimatedNumber value={team.memberCount} />
+                </span>
+                <span style={{ marginLeft: '0.25rem', color: '#84cc16', fontSize: '0.875rem' }}>members</span>
+              </div>
+              {/* Avatar Stack */}
+              <div style={{ display: 'flex', marginLeft: '-0.375rem' }}>
+                {team.members.slice(0, 4).map((member, i) => (
+                  <motion.div
+                    key={member.id}
+                    initial={{ opacity: 0, scale: 0.5 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.5, delay: 0.8 + i * 0.1 }}
+                    whileHover={{ scale: 1.2, zIndex: 10, y: -2 }}
+                    style={{ marginLeft: i === 0 ? 0 : '-0.5rem', position: 'relative', zIndex: i }}
+                  >
+                    <Avatar
+                      src={member.avatarUrl}
+                      alt={member.name}
+                      fallback={member.name.charAt(0)}
+                      style={{ border: '2px solid rgba(132,204,22,0.3)' }}
+                    />
+                  </motion.div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      </div>
+
+      {/* CTA Banner */}
+      <motion.div variants={itemVariants} whileHover={{ scale: 1.02 }} transition={spring} style={{ marginTop: '1rem' }}>
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          padding: '1rem', borderRadius: '0.75rem',
+          background: 'rgba(255,255,255,0.04)',
+          gap: '0.75rem', flexWrap: 'wrap',
+        }} data-od-id="cta-banner">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div style={{
+              padding: '0.5rem', borderRadius: '9999px',
+              background: 'var(--surface-raised)', color: 'var(--fg)',
+            }}>
+              <Icons.Zap />
+            </div>
+            <p style={{ fontSize: '0.875rem', fontWeight: 500, color: 'var(--muted)' }}>{cta.text}</p>
+          </div>
+          <Button onClick={cta.onButtonClick} style={{ flexShrink: 0 }}>
+            {cta.buttonText}
+            <Icons.ArrowRight />
+          </Button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+});
+
+/* ── Demo ── */
+const sampleTeamActivities = {
+  totalHours: 16.5,
+  stats: [
+    { label: 'Productive', value: 45, hex: '#4ade80' },
+    { label: 'Middle',     value: 25, hex: '#bef264' },
+    { label: 'Break',      value: 15, hex: '#facc15' },
+    { label: 'Idle',       value: 15, hex: '#475569' },
+  ],
+};
+
+const sampleTeam = {
+  memberCount: 235,
+  members: [
+    { id: '1', name: 'Olivia Martin',   avatarUrl: 'https://i.pravatar.cc/150?u=a042581f4e29026024d' },
+    { id: '2', name: 'Jackson Lee',     avatarUrl: 'https://i.pravatar.cc/150?u=a042581f4e29026704d' },
+    { id: '3', name: 'Isabella Nguyen', avatarUrl: 'https://i.pravatar.cc/150?u=a04258114e29026302d' },
+    { id: '4', name: 'William Kim',     avatarUrl: 'https://i.pravatar.cc/150?u=a04258114e29026702d' },
+  ],
+};
+
+const sampleCta = {
+  text: 'Manage your activities and team members',
+  buttonText: 'See All',
+  onButtonClick: () => alert("'See All' clicked!"),
+};
+
+function App() {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', padding: '1rem', width: '100%' }}>
+      <MarketingDashboard
+        teamActivities={sampleTeamActivities}
+        team={sampleTeam}
+        cta={sampleCta}
+        onFilterClick={() => alert('Filter clicked!')}
+      />
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
