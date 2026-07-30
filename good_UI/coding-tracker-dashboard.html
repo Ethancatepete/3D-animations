@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coding Tracker</title>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js"></script>
+<script src="https://unpkg.com/framer-motion@11.11.13/dist/framer-motion.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:              #0c0c0e;
+  --surface:         #141416;
+  --surface-raised:  #1c1c1f;
+  --fg:              #ededed;
+  --muted:           #666;
+  --border:          rgba(255,255,255,0.07);
+  --border-hover:    rgba(255,255,255,0.13);
+
+  /* platform accents */
+  --lc:   #ffa116;   /* LeetCode orange */
+  --cf:   #1a8cff;   /* Codeforces blue */
+  --gh:   #84cc16;   /* GitHub lime     */
+
+  --font: 'Inter', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+}
+
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 2.5rem 1rem 4rem;
+}
+#root { width: 100%; max-width: 900px; }
+
+/* scrollbar */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-thumb { background: var(--border-hover); border-radius: 4px; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback, forwardRef } = React;
+const { motion, AnimatePresence, useMotionValue, useTransform, animate } = window.Motion;
+
+/* ─── utilities ─────────────────────────────────────────────────────── */
+function cn(...args) { return args.filter(Boolean).join(' '); }
+
+function pad(n) { return String(n).padStart(2, '0'); }
+
+function timeUntil(target) {
+  const diff = Math.max(0, target - Date.now());
+  const d = Math.floor(diff / 86400000);
+  const h = Math.floor((diff % 86400000) / 3600000);
+  const m = Math.floor((diff % 3600000)  / 60000);
+  const s = Math.floor((diff % 60000)    / 1000);
+  return { d, h, m, s, done: diff === 0 };
+}
+
+/* ─── animated number ───────────────────────────────────────────────── */
+function AnimNum({ value, decimals = 0 }) {
+  const mv = useMotionValue(0);
+  const display = useTransform(mv, v =>
+    decimals ? v.toFixed(decimals) : String(Math.round(v))
+  );
+  useEffect(() => {
+    const c = animate(mv, value, { duration: 1.4, ease: 'easeOut' });
+    return c.stop;
+  }, [value]);
+  return <motion.span>{display}</motion.span>;
+}
+
+/* ─── inline SVG icons ──────────────────────────────────────────────── */
+function Svg({ size = 18, stroke = 'currentColor', sw = 1.7, children, style }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+         stroke={stroke} strokeWidth={sw} strokeLinecap="round"
+         strokeLinejoin="round" style={style}>
+      {children}
+    </svg>
+  );
+}
+
+// LeetCode — stylised "LC" mark as SVG
+const LCIcon = ({ size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" fill="rgba(255,161,22,0.12)" />
+    <path d="M8.5 9.5L5.5 12l3 2.5M15.5 9.5l3 2.5-3 2.5M13 7l-2 10" stroke="#ffa116" strokeWidth={1.8} strokeLinecap="round" />
+  </svg>
+);
+
+// Codeforces — CF letters
+const CFIcon = ({ size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <rect width="24" height="24" rx="6" fill="rgba(26,140,255,0.12)" />
+    <rect x="5" y="10" width="4" height="9" rx="1" fill="#1a8cff" />
+    <rect x="10" y="5"  width="4" height="14" rx="1" fill="#1a8cff" opacity=".6" />
+    <rect x="15" y="7"  width="4" height="12" rx="1" fill="#1a8cff" opacity=".35" />
+  </svg>
+);
+
+// GitHub mark
+const GHIcon = ({ size = 20 }) => (
+  <Svg size={size}>
+    <path stroke="#84cc16" d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22" />
+  </Svg>
+);
+
+const FlameIcon = ({ size = 14, color = '#ff6b35' }) => (
+  <Svg size={size} stroke={color} sw={1.5}>
+    <path d="M12 2c0 0-3 4-3 7a3 3 0 0 0 6 0c0-3-3-7-3-7z"/>
+    <path d="M12 14c0 0-2 2-2 3.5A2 2 0 0 0 14 17.5C14 16 12 14 12 14z"/>
+  </Svg>
+);
+
+const CheckIcon = ({ size = 14 }) => (
+  <Svg size={size} sw={2.2}><polyline points="20 6 9 17 4 12"/></Svg>
+);
+
+const TargetIcon = ({ size = 16 }) => (
+  <Svg size={size} sw={1.6}>
+    <circle cx="12" cy="12" r="10"/>
+    <circle cx="12" cy="12" r="6"/>
+    <circle cx="12" cy="12" r="2"/>
+  </Svg>
+);
+
+const TrophyIcon = ({ size = 16 }) => (
+  <Svg size={size} sw={1.6}>
+    <polyline points="8 21 12 17 16 21"/>
+    <line x1="12" y1="17" x2="12" y2="11"/>
+    <path d="M5 3H3v4a4 4 0 0 0 4 4h10a4 4 0 0 0 4-4V3h-2"/>
+    <line x1="5" y1="3" x2="19" y2="3"/>
+  </Svg>
+);
+
+const CalIcon = ({ size = 14 }) => (
+  <Svg size={size} sw={1.6}>
+    <rect x="3" y="4" width="18" height="18" rx="2"/>
+    <line x1="16" y1="2" x2="16" y2="6"/>
+    <line x1="8"  y1="2" x2="8"  y2="6"/>
+    <line x1="3"  y1="10" x2="21" y2="10"/>
+  </Svg>
+);
+
+/* ─── design tokens ─────────────────────────────────────────────────── */
+const card = {
+  background: 'var(--surface)',
+  border: '1px solid var(--border)',
+  borderRadius: '0.875rem',
+  overflow: 'hidden',
+};
+const spring = { type: 'spring', stiffness: 280, damping: 18 };
+
+/* ─── MiniHeatmap ───────────────────────────────────────────────────── */
+// Shows last 28 days as a 4×7 grid of activity dots
+function MiniHeatmap({ days, accent }) {
+  // days: array of 28 numbers 0–3 representing activity level
+  const levels = [
+    'rgba(255,255,255,0.05)',
+    accent + '33',
+    accent + '77',
+    accent + 'cc',
+  ];
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(14, 1fr)', gap: '3px' }}>
+      {days.map((lvl, i) => (
+        <div key={i} title={`Day ${i + 1}: level ${lvl}`} style={{
+          width: '100%', paddingTop: '100%', borderRadius: '2px',
+          background: levels[Math.min(lvl, 3)],
+          transition: 'background 0.2s',
+        }} />
+      ))}
+    </div>
+  );
+}
+
+/* ─── StreakBadge ───────────────────────────────────────────────────── */
+function StreakBadge({ count, accent }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', color: count > 0 ? accent : 'var(--muted)' }}>
+      <FlameIcon size={15} color={count > 0 ? accent : 'var(--muted)'} />
+      <span style={{ fontFamily: 'var(--mono)', fontSize: '0.875rem', fontWeight: 700 }}>
+        {count}d
+      </span>
+      <span style={{ fontSize: '0.6875rem', color: 'var(--muted)', letterSpacing: '0.01em' }}>streak</span>
+    </div>
+  );
+}
+
+/* ─── PlatformCard ──────────────────────────────────────────────────── */
+function PlatformCard({ icon, name, accent, streak, stat1, stat2, heatmap, recent }) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <motion.div
+      variants={{ hidden: { opacity: 0, y: 16 }, visible: { opacity: 1, y: 0, transition: { duration: 0.45 } } }}
+      whileHover={{ y: -4 }}
+      transition={spring}
+      onHoverStart={() => setHovered(true)}
+      onHoverEnd={() => setHovered(false)}
+      style={{
+        ...card,
+        padding: '1.25rem',
+        border: hovered ? `1px solid ${accent}44` : card.border,
+        transition: 'border-color 0.2s',
+      }}
+      data-od-id={`platform-${name.toLowerCase()}`}
+    >
+      {/* header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          {icon}
+          <span style={{ fontWeight: 650, fontSize: '0.9375rem', letterSpacing: '-0.01em' }}>{name}</span>
+        </div>
+        <StreakBadge count={streak} accent={accent} />
+      </div>
+
+      {/* primary stats */}
+      <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem' }}>
+        {[stat1, stat2].map(s => (
+          <div key={s.label} style={{ flex: 1, background: 'rgba(255,255,255,0.03)', borderRadius: '0.5rem', padding: '0.625rem 0.75rem' }}>
+            <div style={{ fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em', color: accent, fontFamily: 'var(--mono)' }}>
+              <AnimNum value={s.value} />
+            </div>
+            <div style={{ fontSize: '0.6875rem', color: 'var(--muted)', letterSpacing: '0.01em', marginTop: '0.125rem' }}>{s.label}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* heatmap */}
+      <div style={{ marginBottom: '0.875rem' }}>
+        <div style={{ fontSize: '0.6875rem', color: 'var(--muted)', letterSpacing: '0.04em', textTransform: 'uppercase', marginBottom: '0.375rem' }}>Last 14 days</div>
+        <MiniHeatmap days={heatmap} accent={accent} />
+      </div>
+
+      {/* recent activity list */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
+        {recent.map((item, i) => (
+          <motion.div
+            key={i}
+            initial={{ opacity: 0, x: -6 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ delay: 0.1 + i * 0.07 }}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8125rem', color: 'rgba(237,237,237,0.75)' }}
+          >
+            <span style={{ color: item.done ? accent : 'var(--muted)', flexShrink: 0 }}>
+              {item.done ? <CheckIcon size={12} /> : <span style={{ width: 12, height: 12, display: 'inline-block' }}>·</span>}
+            </span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>{item.text}</span>
+            <span style={{ fontSize: '0.6875rem', color: 'var(--muted)', flexShrink: 0, fontFamily: 'var(--mono)' }}>{item.tag}</span>
+          </motion.div>
+        ))}
+      </div>
+    </motion.div>
+  );
+}
+
+/* ─── GoalCountdown ─────────────────────────────────────────────────── */
+function GoalCountdown({ goal }) {
+  const [time, setTime] = useState(() => timeUntil(goal.deadline));
+
+  useEffect(() => {
+    const id = setInterval(() => setTime(timeUntil(goal.deadline)), 1000);
+    return () => clearInterval(id);
+  }, [goal.deadline]);
+
+  const elapsed = Date.now() - goal.startDate;
+  const total   = goal.deadline - goal.startDate;
+  const progress = Math.min(100, Math.round((goal.solved / goal.target) * 100));
+  const timeProgress = Math.min(100, (elapsed / total) * 100);
+  const behindPace = timeProgress > progress + 10;
+
+  const FlipUnit = ({ value, label }) => (
+    <div style={{ textAlign: 'center', minWidth: '3rem' }}>
+      <div style={{
+        fontFamily: 'var(--mono)', fontSize: '2rem', fontWeight: 700,
+        letterSpacing: '-0.03em', lineHeight: 1,
+        color: time.done ? 'var(--muted)' : 'var(--fg)',
+      }}>
+        {pad(value)}
+      </div>
+      <div style={{ fontSize: '0.6rem', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted)', marginTop: '0.25rem' }}>
+        {label}
+      </div>
+    </div>
+  );
+
+  const Colon = () => (
+    <span style={{ fontFamily: 'var(--mono)', fontSize: '1.5rem', fontWeight: 300, color: 'var(--muted)', alignSelf: 'flex-start', paddingTop: '0.125rem' }}>:</span>
+  );
+
+  return (
+    <motion.div
+      variants={{ hidden: { opacity: 0, y: 16 }, visible: { opacity: 1, y: 0, transition: { duration: 0.45 } } }}
+      style={{ ...card, padding: '1.5rem' }}
+      data-od-id="goal-countdown"
+    >
+      {/* title row */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '1.25rem', gap: '0.75rem' }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.25rem' }}>
+            <span style={{ color: '#ffd700' }}><TrophyIcon size={15} /></span>
+            <span style={{ fontSize: '0.6875rem', letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--muted)', fontWeight: 600 }}>
+              Goal
+            </span>
+          </div>
+          <h3 style={{ fontSize: '1rem', fontWeight: 650, letterSpacing: '-0.01em', lineHeight: 1.3 }}>{goal.title}</h3>
+          <p style={{ fontSize: '0.8125rem', color: 'var(--muted)', marginTop: '0.2rem' }}>{goal.description}</p>
+        </div>
+        <div style={{ textAlign: 'right', flexShrink: 0 }}>
+          <div style={{ fontFamily: 'var(--mono)', fontSize: '1.375rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
+            <AnimNum value={goal.solved} />
+            <span style={{ color: 'var(--muted)', fontWeight: 400, fontSize: '1rem' }}> / {goal.target}</span>
+          </div>
+          <div style={{ fontSize: '0.6875rem', color: 'var(--muted)' }}>problems solved</div>
+        </div>
+      </div>
+
+      {/* countdown timer */}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: '0.5rem',
+        justifyContent: 'center',
+        background: 'rgba(255,255,255,0.03)',
+        borderRadius: '0.625rem', padding: '1rem',
+        marginBottom: '1.25rem',
+        border: `1px solid ${behindPace ? 'rgba(239,68,68,0.2)' : 'var(--border)'}`,
+      }}>
+        <FlipUnit value={time.d} label="days" />
+        <Colon />
+        <FlipUnit value={time.h} label="hrs"  />
+        <Colon />
+        <FlipUnit value={time.m} label="min"  />
+        <Colon />
+        <FlipUnit value={time.s} label="sec"  />
+      </div>
+
+      {/* dual progress bars */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+        {/* solved progress */}
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.6875rem', color: 'var(--muted)', marginBottom: '0.25rem' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}><TargetIcon size={12} /> Problems solved</span>
+            <span style={{ fontFamily: 'var(--mono)', color: '#84cc16' }}>{progress}%</span>
+          </div>
+          <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '99px', overflow: 'hidden' }}>
+            <motion.div
+              initial={{ width: 0 }}
+              animate={{ width: `${progress}%` }}
+              transition={{ duration: 1.2, ease: 'easeOut' }}
+              style={{ height: '100%', background: '#84cc16', borderRadius: '99px' }}
+            />
+          </div>
+        </div>
+        {/* time elapsed */}
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.6875rem', color: 'var(--muted)', marginBottom: '0.25rem' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}><CalIcon size={12} /> Time elapsed</span>
+            <span style={{ fontFamily: 'var(--mono)', color: behindPace ? '#ef4444' : 'var(--muted)' }}>
+              {Math.round(timeProgress)}%
+              {behindPace && <span style={{ marginLeft: '0.25rem', color: '#ef4444' }}>behind pace</span>}
+            </span>
+          </div>
+          <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '99px', overflow: 'hidden' }}>
+            <motion.div
+              initial={{ width: 0 }}
+              animate={{ width: `${timeProgress}%` }}
+              transition={{ duration: 1.2, ease: 'easeOut' }}
+              style={{ height: '100%', background: behindPace ? '#ef4444' : '#888', borderRadius: '99px' }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* deadline label */}
+      <div style={{ marginTop: '0.875rem', fontSize: '0.75rem', color: 'var(--muted)', textAlign: 'center' }}>
+        Deadline · {new Date(goal.deadline).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}
+      </div>
+    </motion.div>
+  );
+}
+
+/* ─── CombinedStreakHeader ───────────────────────────────────────────── */
+function StreakHeader({ lcStreak, cfStreak, ghStreak }) {
+  const total = lcStreak + cfStreak + ghStreak;
+  const best  = Math.max(lcStreak, cfStreak, ghStreak);
+  return (
+    <motion.div
+      variants={{ hidden: { opacity: 0, y: -10 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4 } } }}
+      style={{ marginBottom: '1.5rem' }}
+    >
+      <h1 style={{ fontSize: '1.625rem', fontWeight: 700, letterSpacing: '-0.025em', marginBottom: '0.25rem' }}>
+        Coding Tracker
+      </h1>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap' }}>
+        <div style={{ fontSize: '0.8125rem', color: 'var(--muted)' }}>
+          <span style={{ color: 'var(--fg)', fontWeight: 600, fontFamily: 'var(--mono)' }}>{total}</span> combined streak days
+        </div>
+        <div style={{ width: '1px', height: '14px', background: 'var(--border)' }} />
+        <div style={{ fontSize: '0.8125rem', color: 'var(--muted)' }}>
+          Best: <span style={{ color: '#ffd700', fontWeight: 600, fontFamily: 'var(--mono)' }}>{best}d</span>
+        </div>
+        <div style={{ width: '1px', height: '14px', background: 'var(--border)' }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.8125rem' }}>
+          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#22c55e', display: 'inline-block' }} />
+          <span style={{ color: 'var(--muted)' }}>Active today</span>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+/* ─── sample data ───────────────────────────────────────────────────── */
+// heatmap: 14 values 0–3 (activity level for last 14 days)
+const lcHeatmap  = [1,2,3,2,1,0,2,3,3,2,1,2,3,3];
+const cfHeatmap  = [0,1,0,2,1,0,0,1,2,0,1,0,2,1];
+const ghHeatmap  = [2,3,3,2,3,3,1,2,3,3,2,3,3,3];
+
+const LC_DATA = {
+  icon: <LCIcon size={22} />,
+  name: 'LeetCode',
+  accent: '#ffa116',
+  streak: 23,
+  stat1: { value: 487, label: 'SOLVED' },
+  stat2: { value: 3,   label: 'TODAY' },
+  heatmap: lcHeatmap,
+  recent: [
+    { text: '2. Add Two Numbers',           tag: 'Med',  done: true  },
+    { text: '146. LRU Cache',               tag: 'Med',  done: true  },
+    { text: '23. Merge k Sorted Lists',     tag: 'Hard', done: true  },
+    { text: '127. Word Ladder',             tag: 'Hard', done: false },
+  ],
+};
+
+const CF_DATA = {
+  icon: <CFIcon size={22} />,
+  name: 'Codeforces',
+  accent: '#1a8cff',
+  streak: 9,
+  stat1: { value: 1742, label: 'RATING' },
+  stat2: { value: 61,   label: 'CONTESTS' },
+  heatmap: cfHeatmap,
+  recent: [
+    { text: 'Div.2 #951 · Problem C',      tag: 'AC',  done: true  },
+    { text: 'Div.2 #951 · Problem D',      tag: 'WA',  done: false },
+    { text: 'Div.3 #948 · Problem E',      tag: 'AC',  done: true  },
+    { text: 'Educational #167 · B',        tag: 'AC',  done: true  },
+  ],
+};
+
+const GH_DATA = {
+  icon: <GHIcon size={22} />,
+  name: 'GitHub',
+  accent: '#84cc16',
+  streak: 47,
+  stat1: { value: 847, label: 'COMMITS' },
+  stat2: { value: 12,  label: 'REPOS' },
+  heatmap: ghHeatmap,
+  recent: [
+    { text: 'feat: add streak tracker UI', tag: 'main', done: true  },
+    { text: 'fix: countdown drift fix',    tag: 'main', done: true  },
+    { text: 'docs: update README',         tag: 'main', done: true  },
+    { text: 'perf: memoize heatmap',       tag: 'dev',  done: false },
+  ],
+};
+
+const GOAL = {
+  title:       'LeetCode 150 Blind List',
+  description: 'Complete all 150 must-know interview problems',
+  solved:      97,
+  target:      150,
+  startDate:   new Date('2026-06-01').getTime(),
+  deadline:    new Date('2026-09-01').getTime(),
+};
+
+/* ─── App ────────────────────────────────────────────────────────────── */
+function App() {
+  const containerVariants = {
+    hidden: {},
+    visible: { transition: { staggerChildren: 0.1 } },
+  };
+
+  return (
+    <motion.div
+      variants={containerVariants}
+      initial="hidden"
+      animate="visible"
+      style={{ width: '100%' }}
+    >
+      <StreakHeader
+        lcStreak={LC_DATA.streak}
+        cfStreak={CF_DATA.streak}
+        ghStreak={GH_DATA.streak}
+      />
+
+      {/* platform cards row */}
+      <div style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+        gap: '0.875rem',
+        marginBottom: '0.875rem',
+      }}>
+        <PlatformCard {...LC_DATA} />
+        <PlatformCard {...CF_DATA} />
+        <PlatformCard {...GH_DATA} />
+      </div>
+
+      {/* goal countdown — full width */}
+      <GoalCountdown goal={GOAL} />
+    </motion.div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
